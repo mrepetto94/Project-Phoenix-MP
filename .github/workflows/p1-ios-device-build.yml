@@ -1,0 +1,81 @@
+name: P1 Max iPhone device build
+
+on:
+  push:
+    branches: [innodigym-p1-ios-device-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - name: Select Xcode and configure Gradle
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
+
+          org.gradle.jvmargs=-Xmx5g -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -Dfile.encoding=UTF-8
+          org.gradle.parallel=false
+          org.gradle.workers.max=1
+          kotlin.compiler.execution.strategy=in-process
+          kotlin.native.disableCompilerDaemon=false
+          PROPS
+      - name: Build the device framework
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -Pskip.supabase.check=true :shared:compileKotlinIosArm64 :shared:generateComposeResClass :shared:iosArm64ProcessResources
+          ./gradlew --no-daemon -Pskip.supabase.check=true :shared:linkDebugFrameworkIosArm64
+          iosApp/install-xcode-framework.sh debug
+      - name: Build an unsigned diagnostic app
+        run: |
+          set -euo pipefail
+          cat > iosApp/PhoenixApp/Config/Supabase.xcconfig <<'CONFIG'
+          SUPABASE_URL = https:/$()/127.0.0.1:1
+          SUPABASE_ANON_KEY = offline-diagnostics-only
+          CONFIG
+          xcodebuild build \
+            -project iosApp/PhoenixApp/PhoenixApp.xcodeproj \
+            -scheme PhoenixApp \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/phoenix-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER=com.devil.phoenixproject.p1diagnostics
+          app="$RUNNER_TEMP/phoenix-derived/Build/Products/Debug-iphoneos/PhoenixApp.app"
+          test -s "$app/PhoenixApp"
+          test -d "$app/compose-resources/composeResources"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Phoenix P1 Test' "$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.devil.phoenixproject.p1diagnostics
+          mkdir -p "$RUNNER_TEMP/Payload"
+          ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
+          ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
+      - name: Encrypt device artifact
+        env:
+          ARTIFACT_PASSWORD: ${{ secrets.PHOENIX_P1_DEVICE_ARTIFACT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_PASSWORD"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -pass env:ARTIFACT_PASSWORD -in "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa" \
+            -out "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa.enc"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: phoenix-p1-ios-device
+          path: ${{ runner.temp }}/PhoenixP1Diagnostics.ipa.enc
+          if-no-files-found: error
+          retention-days: 3
