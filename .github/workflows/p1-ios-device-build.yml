@@ -63,6 +63,9 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.devil.phoenixproject.p1diagnostics
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
+          packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122902' "$packaged_app/Info.plist"
+          chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact
         env:

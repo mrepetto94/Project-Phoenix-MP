@@ -1,10 +1,13 @@
 package com.devil.phoenixproject.data.ble
 
+import co.touchlab.kermit.Logger
 import com.devil.phoenixproject.util.BleConstants
 import com.devil.phoenixproject.util.rethrowIfCancellation
 import com.juul.kable.Advertisement
 import com.juul.kable.Peripheral
 import com.juul.kable.WriteType
+import com.juul.kable.characteristicOf
+import com.juul.kable.logs.Logging
 import com.juul.kable.notify
 import com.juul.kable.writeWithoutResponse
 import kotlinx.coroutines.CompletableDeferred
@@ -34,9 +37,18 @@ internal sealed interface InnodigymP1DiagnosticResult {
 internal class InnodigymP1Diagnostics(
     private val scanner: BleScannerCoordinator,
     private val bluetooth: BluetoothReadiness,
-    private val createPeripheral: (Advertisement) -> Peripheral = { Peripheral(it) },
+    private val createPeripheral: (Advertisement) -> Peripheral = {
+        Peripheral(it) {
+            logging {
+                identifier = "P1 Max"
+                level = Logging.Level.Events
+                format = Logging.Format.Compact
+            }
+        }
+    },
 ) {
     private val probeLock = Mutex()
+    private val log = Logger.withTag("InnodigymP1Diagnostics")
 
     suspend fun probe(): InnodigymP1DiagnosticResult = probeLock.withLock {
         if (!bluetooth.isReady()) return InnodigymP1DiagnosticResult.BluetoothUnavailable
@@ -81,15 +93,16 @@ internal class InnodigymP1Diagnostics(
             }
         } catch (error: Exception) {
             error.rethrowIfCancellation()
+            log.w { "P1 Max diagnostic read failed: ${error.message}" }
             InnodigymP1DiagnosticResult.ReadFailed
         }
     }
 
     private suspend fun Peripheral.readSnapshot(connectionScope: CoroutineScope): InnodigymP1Snapshot {
         val characteristics = services.filterNotNull().first().single { it.serviceUuid == service }.characteristics
-        val notifications = characteristics.single {
-            it.characteristicUuid == notifyCharacteristic && it.properties.notify
-        }
+        check(characteristics.single { it.characteristicUuid == notifyCharacteristic }.properties.notify)
+        // Observe by UUID so Kable can associate callbacks carrying a different CoreBluetooth object.
+        val notifications = characteristicOf(service = service, characteristic = notifyCharacteristic)
         val requests = characteristics.single {
             it.characteristicUuid == requestCharacteristic && it.properties.writeWithoutResponse
         }
@@ -97,8 +110,12 @@ internal class InnodigymP1Diagnostics(
         val responses = Channel<ByteArray>(Channel.BUFFERED)
         val observer = connectionScope.launch {
             try {
-                observe(notifications, onSubscription = { subscribed.complete(Unit) }).collect {
-                    responses.send(it)
+                observe(notifications, onSubscription = { subscribed.complete(Unit) }).collect { response ->
+                    log.i {
+                        val valid = InnodigymP1Parser.decodeFrame(response) != null
+                        "P1 Max notification: ${response.size} bytes, validated frame=$valid"
+                    }
+                    responses.send(response)
                 }
             } catch (error: Exception) {
                 error.rethrowIfCancellation()
