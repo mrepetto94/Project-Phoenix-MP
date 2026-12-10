@@ -45,7 +45,7 @@ internal suspend fun readInnodigymP1Snapshot(
     return InnodigymP1Snapshot(info, status, telemetry)
 }
 
-private suspend fun <T : Any> ReceiveChannel<ByteArray>.receiveDecoded(decode: (ByteArray) -> T?): T? {
+internal suspend fun <T : Any> ReceiveChannel<ByteArray>.receiveDecoded(decode: (ByteArray) -> T?): T? {
     for (bytes in this) decode(bytes)?.let { return it }
     return null
 }

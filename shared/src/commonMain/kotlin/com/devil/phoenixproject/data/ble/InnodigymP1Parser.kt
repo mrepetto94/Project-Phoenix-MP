@@ -42,6 +42,8 @@ internal object InnodigymP1Parser {
         val modeRaw: Int,
         val loadFieldsRaw: List<Int>,
         val repetitionFieldsRaw: List<Int>,
+        val phaseOneRaw: Int,
+        val phaseTwoRaw: Int,
     )
 
     /**
@@ -112,6 +114,8 @@ internal object InnodigymP1Parser {
             modeRaw = frame.u8(7),
             loadFieldsRaw = listOf(frame.u16BE(11), frame.u16BE(13), frame.u16BE(15), frame.u16BE(17)),
             repetitionFieldsRaw = listOf(frame.u16BE(19), frame.u16BE(21)),
+            phaseOneRaw = frame.u8(5),
+            phaseTwoRaw = frame.u8(6),
         )
     }
 

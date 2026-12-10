@@ -48,8 +48,26 @@ class InnodigymP1ParserTest {
         val telemetry = assertNotNull(InnodigymP1Parser.decodeWorkoutTelemetry(hex(workoutTelemetry)))
 
         assertEquals(6, telemetry.modeRaw)
+        assertEquals(2, telemetry.phaseOneRaw)
+        assertEquals(2, telemetry.phaseTwoRaw)
         assertEquals(listOf(0x0050, 0x0050, 0x0031, 0x0031), telemetry.loadFieldsRaw)
         assertEquals(listOf(0x0083, 0x0085), telemetry.repetitionFieldsRaw)
+    }
+
+    @Test
+    fun `decodes the captured standard ramp and escaped chain telemetry`() {
+        val ramp = assertNotNull(InnodigymP1Parser.decodeWorkoutTelemetry(
+            "f5280009040404060600000064006400310031000000000000000000000000000000000000695bfa".hexToByteArray(),
+        ))
+        assertEquals(4, ramp.phaseOneRaw)
+        assertEquals(4, ramp.phaseTwoRaw)
+        assertEquals(listOf(100, 100, 49, 49), ramp.loadFieldsRaw)
+
+        val chain = assertNotNull(InnodigymP1Parser.decodeWorkoutTelemetry(
+            "f52c00090402020a0a00000096009600310031000000000000000000000000f00ff0080000f00ff00fb017fa".hexToByteArray(),
+        ))
+        assertEquals(10, chain.modeRaw)
+        assertEquals(listOf(150, 150, 49, 49), chain.loadFieldsRaw)
     }
 
     @Test

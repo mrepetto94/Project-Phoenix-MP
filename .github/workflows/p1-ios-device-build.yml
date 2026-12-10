@@ -64,7 +64,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122903' "$packaged_app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122904' "$packaged_app/Info.plist"
           chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact

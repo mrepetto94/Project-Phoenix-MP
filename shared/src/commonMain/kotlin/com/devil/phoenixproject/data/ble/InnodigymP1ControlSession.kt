@@ -17,15 +17,18 @@ internal data class InnodigymP1ControlState(
     val telemetry: InnodigymP1Parser.WorkoutTelemetry,
     val mayBeRunning: Boolean,
 ) {
+    val canConfigure: Boolean
+        get() = !mayBeRunning && telemetry.isAtRest()
+
     val canStart: Boolean
-        get() = !mayBeRunning && telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
+        get() = canConfigure && telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
             telemetry.loadFieldsRaw[0] in InnodigymP1Mode.Standard.observedLoads &&
-            telemetry.loadFieldsRaw[0] == telemetry.loadFieldsRaw[1] && telemetry.isAtRest()
+            telemetry.loadFieldsRaw[0] == telemetry.loadFieldsRaw[1]
 }
 
 private fun InnodigymP1Parser.WorkoutTelemetry.isAtRest(): Boolean =
-    // These are the two inactive values before and after a verified Standard start/stop.
-    loadFieldsRaw[2] == 49 && loadFieldsRaw[3] == 49
+    // During ramp-up the load fields may still be 49 even when both phases report 4.
+    phaseOneRaw == 2 && phaseTwoRaw == 2 && loadFieldsRaw[2] == 49 && loadFieldsRaw[3] == 49
 
 internal suspend fun runInnodigymP1Control(
     initial: InnodigymP1Parser.WorkoutTelemetry,
@@ -64,7 +67,7 @@ internal suspend fun runInnodigymP1Control(
 
             when (action) {
                 is InnodigymP1Action.Configure -> {
-                    if (!mayBeRunning && telemetry.isAtRest()) {
+                    if (InnodigymP1ControlState(telemetry, mayBeRunning).canConfigure) {
                         send(InnodigymP1Control.configure(action.mode, action.rawLoad))
                         awaitTelemetry {
                             it.modeRaw == action.mode.code && it.loadFieldsRaw.take(2) == listOf(action.rawLoad, action.rawLoad) &&
@@ -79,7 +82,7 @@ internal suspend fun runInnodigymP1Control(
                         deadline = TimeSource.Monotonic.markNow() + 10.seconds
                         publish()
                         send(InnodigymP1Control.start())
-                        awaitTelemetry { !it.isAtRest() }
+                        awaitTelemetry { it.phaseOneRaw == 4 && it.phaseTwoRaw == 4 }
                     }
                 }
                 InnodigymP1Action.Stop -> stop()

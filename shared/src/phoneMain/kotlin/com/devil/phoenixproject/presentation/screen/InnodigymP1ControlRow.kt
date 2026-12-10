@@ -95,7 +95,7 @@ private fun InnodigymP1ControlDialog(title: String, onDismiss: () -> Unit) {
         if (actions.trySend(action).isSuccess) pending = true
     }
 
-    val canConfigure = machine?.mayBeRunning == false && !pending
+    val canConfigure = machine?.canConfigure == true && !pending
     val load = mode.observedLoads[loadIndex]
 
     PhoenixModalDialogFrame(

@@ -1,6 +1,7 @@
 package com.devil.phoenixproject.data.ble
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +10,30 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InnodigymP1ControlSessionTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun nextWriteWaitsForTheCapturedCommandInterval() = runTest {
+        val writesAt = mutableListOf<Long>()
+        val send = paceInnodigymP1Writes(testScheduler.timeSource) { writesAt.add(testScheduler.currentTime) }
+        send(InnodigymP1Control.configure(InnodigymP1Mode.Eccentric, 100))
+        send(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST)
+        assertEquals(listOf(0L, 300L), writesAt)
+    }
+
+    @Test
+    fun activePhaseWithIdleLoadsStillDisablesStartAndConfiguration() = runTest {
+        val active = sample(phase = 4)
+        val writes = mutableListOf<String>()
+        runInnodigymP1Control(
+            active,
+            actions(InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 60), InnodigymP1Action.Start),
+            { writes.add(it.toHexString()) },
+            { active },
+            { assertFalse(it.canConfigure) },
+        )
+        assertTrue(writes.isEmpty())
+    }
+
     @Test
     fun connectAndCloseDoNotStartOrWrite() = runTest {
         val commands = Channel<InnodigymP1Action>(Channel.UNLIMITED)
@@ -65,7 +90,8 @@ class InnodigymP1ControlSessionTest {
         mode: InnodigymP1Mode = InnodigymP1Mode.Standard,
         load: Int = 100,
         actual: Int = 49,
-    ) = InnodigymP1Parser.WorkoutTelemetry(mode.code, listOf(load, load, actual, actual), listOf(0, 0))
+        phase: Int = if (actual == 49) 2 else 4,
+    ) = InnodigymP1Parser.WorkoutTelemetry(mode.code, listOf(load, load, actual, actual), listOf(0, 0), phase, phase)
 
     private fun actions(vararg action: InnodigymP1Action) =
         Channel<InnodigymP1Action>(Channel.UNLIMITED).apply {
