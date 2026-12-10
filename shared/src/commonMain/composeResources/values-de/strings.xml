@@ -134,6 +134,15 @@
     <string name="settings_version">Version: %1$s</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_language_help">Hilf, Übersetzungen zu verbessern</string>
+    <string name="p1_control_title">P1 Max Steuerungstest</string>
+    <string name="p1_control_description">Verbinde die P1 Max, um Einstellungen und einen kurzen Standardsatz zu testen.</string>
+    <string name="p1_control_chain">Kette</string>
+    <string name="p1_control_eccentric">Exzentrisch</string>
+    <string name="p1_control_speed">Geschwindigkeit</string>
+    <string name="p1_control_load">Last (Protokolleinheiten): %1$d</string>
+    <string name="p1_control_status">Gerätemodus %1$d · Lastfelder %2$s</string>
+    <string name="p1_control_safety">Halte den physischen Stopp in Reichweite. Der Standardtest dauert bis zu 10 Sekunden. Verwende bei Verbindungsverlust den physischen Stopp.</string>
+    <string name="p1_control_failed">Verbindung unterbrochen oder Befehl nicht bestätigt. Verwende den physischen Stopp, wenn das Gerät aktiv ist.</string>
     <string name="p1_diagnostics_title">P1-Max-Diagnose</string>
     <string name="p1_diagnostics_description">Geräteinformationen, Status und eine Bluetooth-Telemetrieprobe auslesen.</string>
     <string name="p1_diagnostics_in_progress">Verbindung zum P1 Max und Lesen einer Probe…</string>

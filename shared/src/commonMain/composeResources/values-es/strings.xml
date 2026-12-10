@@ -124,6 +124,15 @@
     <string name="settings_version">Versión: %1$s</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_help">Ayuda a mejorar las traducciones</string>
+    <string name="p1_control_title">Prueba de control de P1 Max</string>
+    <string name="p1_control_description">Conecta la P1 Max para probar los ajustes y una serie estándar corta.</string>
+    <string name="p1_control_chain">Cadena</string>
+    <string name="p1_control_eccentric">Excéntrico</string>
+    <string name="p1_control_speed">Velocidad</string>
+    <string name="p1_control_load">Carga (unidades del protocolo): %1$d</string>
+    <string name="p1_control_status">Modo del equipo %1$d · Campos de carga %2$s</string>
+    <string name="p1_control_safety">Mantén el paro físico al alcance. La prueba estándar dura hasta 10 segundos. Usa el paro físico si se pierde la conexión.</string>
+    <string name="p1_control_failed">Conexión interrumpida o comando sin confirmar. Si la máquina sigue activa, usa el paro físico.</string>
     <string name="p1_diagnostics_title">Diagnóstico de P1 Max</string>
     <string name="p1_diagnostics_description">Lee la información del equipo, el estado y una muestra de telemetría Bluetooth.</string>
     <string name="p1_diagnostics_in_progress">Conectando con P1 Max y leyendo una muestra…</string>

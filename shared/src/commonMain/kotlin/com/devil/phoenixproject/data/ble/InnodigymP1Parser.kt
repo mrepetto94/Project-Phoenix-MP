@@ -115,6 +115,34 @@ internal object InnodigymP1Parser {
         )
     }
 
+    /** Encode a protocol v6 request with the checksum computed before byte stuffing. */
+    fun encodeRequest(command: ByteArray): ByteArray {
+        val decoded = ByteArray(command.size + 6)
+        decoded[0] = START.toByte()
+        decoded[1] = decoded.size.toByte()
+        command.copyInto(decoded, destinationOffset = 3)
+        val checksumOffset = decoded.size - TRAILER_SIZE
+        val crc = crc16(decoded, checksumOffset)
+        decoded[checksumOffset] = crc.toByte()
+        decoded[checksumOffset + 1] = (crc ushr 8).toByte()
+
+        val wire = ArrayList<Byte>(decoded.size)
+        wire.add(decoded[0])
+        wire.add(decoded[1])
+        for (index in 2 until decoded.lastIndex) {
+            val value = decoded.u8(index)
+            if (value >= ESCAPE) {
+                wire.add(ESCAPE.toByte())
+                wire.add((value and 0x0F).toByte())
+            } else {
+                wire.add(value.toByte())
+            }
+        }
+        wire.add(END.toByte())
+        wire[1] = wire.size.toByte()
+        return wire.toByteArray()
+    }
+
     private fun ByteArray.u8(offset: Int): Int = this[offset].toInt() and 0xFF
 
     private fun ByteArray.u16BE(offset: Int): Int = (u8(offset) shl 8) or u8(offset + 1)

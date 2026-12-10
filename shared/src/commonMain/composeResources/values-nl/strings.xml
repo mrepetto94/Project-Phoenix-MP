@@ -133,6 +133,15 @@
     <string name="settings_version">Versie: %1$s</string>
     <string name="settings_language">Taal</string>
     <string name="settings_language_help">Help vertalingen te verbeteren</string>
+    <string name="p1_control_title">P1 Max-bedieningstest</string>
+    <string name="p1_control_description">Verbind de P1 Max om instellingen en een korte standaardset te testen.</string>
+    <string name="p1_control_chain">Ketting</string>
+    <string name="p1_control_eccentric">Excentrisch</string>
+    <string name="p1_control_speed">Snelheid</string>
+    <string name="p1_control_load">Belasting (protocol-eenheden): %1$d</string>
+    <string name="p1_control_status">Apparaatmodus %1$d · Belastingsvelden %2$s</string>
+    <string name="p1_control_safety">Houd de fysieke stop binnen handbereik. De standaardtest duurt maximaal 10 seconden. Gebruik de fysieke stop als de verbinding wegvalt.</string>
+    <string name="p1_control_failed">Verbinding onderbroken of opdracht niet bevestigd. Gebruik de fysieke stop als het apparaat actief is.</string>
     <string name="p1_diagnostics_title">P1 Max-diagnose</string>
     <string name="p1_diagnostics_description">Lees de apparaatgegevens, de status en één Bluetooth-telemetriemeting.</string>
     <string name="p1_diagnostics_in_progress">Verbinding maken met P1 Max en een meting lezen…</string>

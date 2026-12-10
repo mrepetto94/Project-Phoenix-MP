@@ -130,6 +130,15 @@
     <string name="settings_version">Versione: %1$s</string>
     <string name="settings_language">Lingua</string>
     <string name="settings_language_help">Aiutaci a migliorare le traduzioni</string>
+    <string name="p1_control_title">Test comandi P1 Max</string>
+    <string name="p1_control_description">Collega la P1 Max per provare le impostazioni e una breve serie Standard.</string>
+    <string name="p1_control_chain">Catena</string>
+    <string name="p1_control_eccentric">Eccentrica</string>
+    <string name="p1_control_speed">Velocità</string>
+    <string name="p1_control_load">Carico (unità del protocollo): %1$d</string>
+    <string name="p1_control_status">Modalità macchina %1$d · Campi di carico %2$s</string>
+    <string name="p1_control_safety">Tieni a portata di mano l’arresto fisico. La prova Standard dura fino a 10 secondi. Usa l’arresto fisico se cade la connessione.</string>
+    <string name="p1_control_failed">Connessione interrotta o comando senza conferma. Se la macchina è attiva, usa l’arresto fisico.</string>
     <string name="p1_diagnostics_title">Diagnostica P1 Max</string>
     <string name="p1_diagnostics_description">Leggi le informazioni della macchina, lo stato e un campione di telemetria Bluetooth.</string>
     <string name="p1_diagnostics_in_progress">Connessione alla P1 Max e lettura del campione…</string>

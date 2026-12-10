@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -50,7 +51,35 @@ internal class InnodigymP1Diagnostics(
     private val probeLock = Mutex()
     private val log = Logger.withTag("InnodigymP1Diagnostics")
 
-    suspend fun probe(): InnodigymP1DiagnosticResult = probeLock.withLock {
+    suspend fun probe(): InnodigymP1DiagnosticResult = useP1Link { send, responses ->
+        InnodigymP1DiagnosticResult.Read(readInnodigymP1Snapshot(send, responses))
+    }
+
+    suspend fun control(
+        actions: ReceiveChannel<InnodigymP1Action>,
+        onState: (InnodigymP1ControlState) -> Unit,
+    ): InnodigymP1DiagnosticResult = useP1Link { send, responses ->
+        val firmware = checkNotNull(withTimeoutOrNull(1_200) {
+            read(characteristicOf(service = service, characteristic = firmwareCharacteristic))
+        }) { "P1 Max firmware read timed out" }
+        check(firmware.decodeToString().trimEnd(0.toChar()) == TESTED_FIRMWARE) {
+            "P1 Max radio firmware differs from the control capture"
+        }
+        val snapshot = readInnodigymP1Snapshot(send, responses)
+        runInnodigymP1Control(snapshot.telemetry, actions, send, {
+            checkNotNull(withTimeoutOrNull(900) {
+                send(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST)
+                var telemetry = InnodigymP1Parser.decodeWorkoutTelemetry(responses.receive())
+                while (telemetry == null) telemetry = InnodigymP1Parser.decodeWorkoutTelemetry(responses.receive())
+                telemetry
+            }) { "P1 Max telemetry timed out" }
+        }, onState)
+        InnodigymP1DiagnosticResult.Read(snapshot)
+    }
+
+    private suspend fun useP1Link(
+        session: suspend Peripheral.(suspend (ByteArray) -> Unit, ReceiveChannel<ByteArray>) -> InnodigymP1DiagnosticResult,
+    ): InnodigymP1DiagnosticResult = probeLock.withLock {
         if (!bluetooth.isReady()) return InnodigymP1DiagnosticResult.BluetoothUnavailable
 
         try {
@@ -66,7 +95,7 @@ internal class InnodigymP1Diagnostics(
 
             val peripheral = createPeripheral(advertisement)
             try {
-                val snapshot = withTimeoutOrNull(BleConstants.CONNECTION_TIMEOUT_MS) {
+                val connectionScope = withTimeoutOrNull(BleConstants.CONNECTION_TIMEOUT_MS) {
                     val connectionScope = peripheral.connect()
                     // The observed 41-byte notification requires 44 bytes including ATT overhead.
                     // CoreBluetooth negotiates the MTU itself and has no explicit request API.
@@ -76,10 +105,9 @@ internal class InnodigymP1Diagnostics(
                     check(payloadCapacity >= LONGEST_CAPTURED_NOTIFICATION) {
                         "P1 Max notification exceeds the negotiated MTU"
                     }
-                    peripheral.readSnapshot(connectionScope)
-                }
-                if (snapshot == null) InnodigymP1DiagnosticResult.ReadFailed
-                else InnodigymP1DiagnosticResult.Read(snapshot)
+                    connectionScope
+                } ?: return@withLock InnodigymP1DiagnosticResult.ReadFailed
+                peripheral.withSubscription(connectionScope, session)
             } finally {
                 try {
                     withContext(NonCancellable) {
@@ -98,7 +126,10 @@ internal class InnodigymP1Diagnostics(
         }
     }
 
-    private suspend fun Peripheral.readSnapshot(connectionScope: CoroutineScope): InnodigymP1Snapshot {
+    private suspend fun Peripheral.withSubscription(
+        connectionScope: CoroutineScope,
+        session: suspend Peripheral.(suspend (ByteArray) -> Unit, ReceiveChannel<ByteArray>) -> InnodigymP1DiagnosticResult,
+    ): InnodigymP1DiagnosticResult {
         val characteristics = services.filterNotNull().first().single { it.serviceUuid == service }.characteristics
         check(characteristics.single { it.characteristicUuid == notifyCharacteristic }.properties.notify)
         // Observe by UUID so Kable can associate callbacks carrying a different CoreBluetooth object.
@@ -127,11 +158,14 @@ internal class InnodigymP1Diagnostics(
             }
         }
         return try {
-            subscribed.await()
-            readInnodigymP1Snapshot(
-                send = { write(requests, it, WriteType.WithoutResponse) },
-                notifications = responses,
-            )
+            checkNotNull(withTimeoutOrNull(BleConstants.GATT_OPERATION_TIMEOUT_MS) { subscribed.await() }) {
+                "P1 Max notification subscription timed out"
+            }
+            session({ bytes ->
+                checkNotNull(withTimeoutOrNull(900) { write(requests, bytes, WriteType.WithoutResponse) }) {
+                    "P1 Max GATT write timed out"
+                }
+            }, responses)
         } finally {
             // Stop collecting without waiting for a potentially stalled GATT unsubscribe.
             // The caller disconnects the session and closes its peripheral next.
@@ -143,6 +177,8 @@ internal class InnodigymP1Diagnostics(
         const val COMPANY_ID = 0x912F
         const val ATT_OVERHEAD = 3
         const val LONGEST_CAPTURED_NOTIFICATION = 41
+        const val TESTED_FIRMWARE = "WLT3266_R22_V227.02.23"
+        val firmwareCharacteristic = Uuid.parse("0000fff3-0000-1000-8000-00805f9b34fb")
         val service = Uuid.parse("0000fff0-0000-1000-8000-00805f9b34fb")
         val notifyCharacteristic = Uuid.parse("0000fff1-0000-1000-8000-00805f9b34fb")
         val requestCharacteristic = Uuid.parse("0000fff2-0000-1000-8000-00805f9b34fb")

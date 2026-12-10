@@ -836,6 +836,7 @@ fun SettingsTab(
             // Developer Tools Section
             SettingsSection(stringResource(Res.string.settings_developer_tools)) {
                 InnodigymP1DiagnosticsRow()
+                InnodigymP1ControlRow()
                 PhoenixNavRow(
                     title = stringResource(Res.string.diagnostics_title),
                     detail = stringResource(Res.string.settings_machine_diagnostics_description),

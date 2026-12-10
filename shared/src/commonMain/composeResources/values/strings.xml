@@ -123,6 +123,15 @@
     <string name="settings_version">Version: %1$s</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_help">Help improve translations</string>
+    <string name="p1_control_title">P1 Max Control Test</string>
+    <string name="p1_control_description">Connect to the P1 Max to test settings and a short Standard set.</string>
+    <string name="p1_control_chain">Chain</string>
+    <string name="p1_control_eccentric">Eccentric</string>
+    <string name="p1_control_speed">Speed</string>
+    <string name="p1_control_load">Load (protocol units): %1$d</string>
+    <string name="p1_control_status">Device mode %1$d · Load fields %2$s</string>
+    <string name="p1_control_safety">Keep the physical stop within reach. The Standard test lasts up to 10 seconds. Use the physical stop if the connection drops.</string>
+    <string name="p1_control_failed">Connection interrupted or the P1 Max did not confirm the command. Use the physical stop if the machine is active.</string>
     <string name="p1_diagnostics_title">P1 Max Diagnostics</string>
     <string name="p1_diagnostics_description">Read equipment information, status, and one Bluetooth telemetry sample.</string>
     <string name="p1_diagnostics_in_progress">Connecting to P1 Max and reading a sample…</string>
