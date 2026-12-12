@@ -136,6 +136,14 @@
     <string name="p1_mark_set">Segna serie completata</string>
     <string name="p1_needs_load">Scegli un carico supportato per questa serie.</string>
     <string name="p1_setup_only">Solo configurazione. Avvio disponibile in Standard.</string>
+    <string name="p1_unverified">Conteggio non verificato</string>
+    <string name="p1_counters">Cavi · %1$d / %2$d ripetizioni</string>
+    <string name="p1_previous">Ultima serie</string>
+    <string name="p1_wait_reps">Attendo le ultime ripetizioni…</string>
+    <string name="p1_long">Seleziona prova da 15 s</string>
+    <string name="p1_short">Torna a 10 s</string>
+    <string name="p1_trial_long">Avvia · max 15 s</string>
+    <string name="p1_safety_long">Tieni a portata di mano l’arresto fisico. La prova Standard dura fino a 15 secondi. Usa l’arresto fisico se cade la connessione.</string>
     <string name="p1_trial">Avvia · max 10 s</string>
     <string name="p1_local">Serie manuali. I progressi restano fino alla chiusura del pannello.</string>
     <string name="p1_running">Resistenza attiva</string>

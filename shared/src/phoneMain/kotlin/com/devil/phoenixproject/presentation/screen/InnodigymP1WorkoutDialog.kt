@@ -24,6 +24,8 @@ import com.devil.phoenixproject.data.ble.InnodigymP1ControlState
 import com.devil.phoenixproject.data.ble.InnodigymP1DiagnosticResult
 import com.devil.phoenixproject.data.ble.InnodigymP1Diagnostics
 import com.devil.phoenixproject.data.ble.InnodigymP1Mode
+import com.devil.phoenixproject.data.ble.InnodigymP1Reps
+import com.devil.phoenixproject.data.ble.InnodigymP1Count
 import com.devil.phoenixproject.data.ble.InnodigymP1Routine
 import com.devil.phoenixproject.domain.model.ConnectionState
 import com.devil.phoenixproject.domain.model.Routine
@@ -74,6 +76,10 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
     var machine by remember(attempt) { mutableStateOf<InnodigymP1ControlState?>(null) }
     var failure by remember(attempt) { mutableStateOf<InnodigymP1DiagnosticResult?>(null) }
     var pending by remember(attempt) { mutableStateOf<InnodigymP1Action?>(null) }
+    var count by remember(attempt) { mutableStateOf<InnodigymP1Count?>(null) }
+    var stoppedAt by remember(attempt) { mutableStateOf<kotlin.time.TimeMark?>(null) }
+    var resultPlan by remember(attempt) { mutableStateOf<InnodigymP1Routine?>(null) }
+    var extendedTrial by remember(attempt) { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, actions) {
         val observer = LifecycleEventObserver { _, event ->
@@ -86,7 +92,17 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         }
     }
     LaunchedEffect(actions) {
+        val tracker = InnodigymP1Reps()
         val result = service.control(actions) { state ->
+            if (state.mayBeRunning && machine?.mayBeRunning != true) {
+                resultPlan = progress
+                stoppedAt = null
+                extendedTrial = (pending as? InnodigymP1Action.StartAt)?.extended == true
+            }
+            if (machine?.mayBeRunning == true && state.canConfigure) {
+                stoppedAt = TimeSource.Monotonic.markNow()
+            }
+            count = tracker.update(state)
             machine = state
             val request = pending
             if (request == state.processed ||
@@ -105,7 +121,7 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
     }
 
     val state = machine
-    val ready = state?.canConfigure == true && pending == null
+    val ready = state?.canConfigure == true && pending == null && count?.settling != true
     val plan = progress
     val set = plan?.current
     var remaining by remember(plan) { mutableIntStateOf(plan?.restSeconds ?: 0) }
@@ -162,11 +178,21 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         } else {
             Text(stringResource(Res.string.p1_control_failed))
         }
+        count?.let { reps ->
+            val label = when {
+                !reps.valid -> stringResource(Res.string.p1_unverified)
+                reps.first == reps.second -> stringResource(Res.string.recovery_reps_count, reps.first)
+                else -> stringResource(Res.string.p1_counters, reps.first, reps.second)
+            }
+            val prefix = if (state.mayBeRunning) "" else stringResource(Res.string.p1_previous) + " · "
+            Text(prefix + label, style = MaterialTheme.typography.titleMedium)
+            if (reps.settling) Text(stringResource(Res.string.p1_wait_reps))
+        }
         if (state.mayBeRunning || !state.canConfigure) {
             if (telemetry.phaseOneRaw == 4 && telemetry.phaseTwoRaw == 4) {
                 Text(stringResource(Res.string.p1_running))
             }
-            Text(stringResource(Res.string.p1_control_safety))
+            Text(stringResource(if (extendedTrial) Res.string.p1_safety_long else Res.string.p1_control_safety))
             return@PhoenixModalDialogFrame
         }
         if (choosing) {
@@ -215,7 +241,12 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
             }
         }
         if (plan != null) {
-            PhoenixButton(stringResource(Res.string.p1_mark_set), { progress = plan.completeSet() },
+            PhoenixButton(stringResource(Res.string.p1_mark_set), {
+                val elapsed = if (resultPlan === plan && count?.valid == true) {
+                    stoppedAt?.elapsedNow()?.inWholeSeconds?.toInt() ?: 0
+                } else 0
+                progress = plan.completeSet(elapsed)
+            },
                 Modifier.fillMaxWidth(), enabled = ready)
         }
     }
@@ -276,9 +307,15 @@ private fun P1LoadControls(
         send(InnodigymP1Action.Configure(mode, weight * 10))
     }, Modifier.fillMaxWidth(), enabled = ready && !matches)
     if (mode == InnodigymP1Mode.Standard) {
-        Text(stringResource(Res.string.p1_control_safety), style = MaterialTheme.typography.bodySmall)
-        PhoenixButton(stringResource(Res.string.p1_trial), {
-            send(InnodigymP1Action.StartAt(weight * 10))
+        var longer by remember(weight, matches) { mutableStateOf(false) }
+        if (weight == 2 && matches) {
+            PhoenixButton(stringResource(if (longer) Res.string.p1_short else Res.string.p1_long),
+                { longer = !longer }, Modifier.fillMaxWidth(), enabled = ready)
+        }
+        Text(stringResource(if (longer) Res.string.p1_safety_long else Res.string.p1_control_safety),
+            style = MaterialTheme.typography.bodySmall)
+        PhoenixButton(stringResource(if (longer) Res.string.p1_trial_long else Res.string.p1_trial), {
+            send(InnodigymP1Action.StartAt(weight * 10, extended = longer))
         }, Modifier.fillMaxWidth(), style = PhoenixButtonStyle.Primary, enabled = ready && matches && state.canStart)
     } else {
         Text(stringResource(Res.string.p1_setup_only))

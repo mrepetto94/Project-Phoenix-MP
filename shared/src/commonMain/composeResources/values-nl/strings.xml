@@ -139,6 +139,14 @@
     <string name="p1_mark_set">Set afvinken</string>
     <string name="p1_needs_load">Kies een ondersteund gewicht voor deze set.</string>
     <string name="p1_setup_only">Alleen instellen. Starten kan in Standaard.</string>
+    <string name="p1_unverified">Telling niet bevestigd</string>
+    <string name="p1_counters">Kabels · %1$d / %2$d herhalingen</string>
+    <string name="p1_previous">Laatste set</string>
+    <string name="p1_wait_reps">Wachten op laatste herhalingen…</string>
+    <string name="p1_long">Test van 15 s kiezen</string>
+    <string name="p1_short">Terug naar 10 s</string>
+    <string name="p1_trial_long">Start · max. 15 s</string>
+    <string name="p1_safety_long">Houd de fysieke stop binnen handbereik. De standaardtest duurt maximaal 15 seconden. Gebruik de fysieke stop als de verbinding wegvalt.</string>
     <string name="p1_trial">Start · max. 10 s</string>
     <string name="p1_local">Handmatige sets. Voortgang blijft tot je dit venster sluit.</string>
     <string name="p1_running">Weerstand actief</string>

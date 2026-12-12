@@ -25,6 +25,14 @@ class InnodigymP1RoutineTest {
         InnodigymP1Routine.from(Routine("r", "Test", exercises = exercises.toList(), supersets = supersets, createdAt = 0))
 
     @Test
+    fun restIncludesTimeAlreadySpentWaitingForLateReps() {
+        val routine = plan(lift("Press").copy(setRestSeconds = listOf(30, 30)))
+        assertEquals(24, routine.completeSet(6).restSeconds)
+        assertEquals(0, routine.completeSet(32).restSeconds)
+        assertEquals(30, routine.completeSet(-1).restSeconds)
+    }
+
+    @Test
     fun followsPerCablePrescriptionAndOnlyAdvancesManually() {
         val original = plan(lift("Press").copy(
             setWeightsPerCableKg = listOf(7f, 9f),

@@ -129,6 +129,14 @@
     <string name="p1_mark_set">Mark set done</string>
     <string name="p1_needs_load">Select a supported load for this set.</string>
     <string name="p1_setup_only">Setup only. Starting is available in Standard.</string>
+    <string name="p1_unverified">Count unavailable</string>
+    <string name="p1_counters">Cables · %1$d / %2$d reps</string>
+    <string name="p1_previous">Last set</string>
+    <string name="p1_wait_reps">Waiting for final reps…</string>
+    <string name="p1_long">Select 15 s test</string>
+    <string name="p1_short">Return to 10 s</string>
+    <string name="p1_trial_long">Start · 15 s max</string>
+    <string name="p1_safety_long">Keep the physical stop within reach. The Standard test lasts up to 15 seconds. Use the physical stop if the connection drops.</string>
     <string name="p1_trial">Start · 10 s max</string>
     <string name="p1_local">Manual sets. Progress lasts until you close this panel.</string>
     <string name="p1_running">Resistance active</string>

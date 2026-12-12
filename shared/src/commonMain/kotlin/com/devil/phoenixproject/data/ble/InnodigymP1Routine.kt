@@ -29,10 +29,11 @@ internal class InnodigymP1Routine private constructor(
 ) {
     val current: InnodigymP1Set? get() = sets.getOrNull(index)
 
-    fun completeSet(): InnodigymP1Routine {
+    fun completeSet(elapsedRestSeconds: Int = 0): InnodigymP1Routine {
         val completed = current ?: return this
         if (restSeconds > 0) return this
-        val rest = if (index == sets.lastIndex) 0 else completed.restSeconds
+        val rest = if (index == sets.lastIndex) 0 else
+            (completed.restSeconds - elapsedRestSeconds.coerceAtLeast(0)).coerceAtLeast(0)
         return InnodigymP1Routine(sets, index + 1, rest)
     }
 

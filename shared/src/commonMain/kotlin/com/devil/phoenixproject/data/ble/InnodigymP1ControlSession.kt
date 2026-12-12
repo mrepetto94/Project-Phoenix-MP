@@ -3,7 +3,9 @@ package com.devil.phoenixproject.data.ble
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
@@ -13,7 +15,7 @@ import kotlin.time.Duration.Companion.seconds
 internal sealed interface InnodigymP1Action {
     data class Configure(val mode: InnodigymP1Mode, val rawLoad: Int) : InnodigymP1Action
     data object Start : InnodigymP1Action
-    data class StartAt(val expectedRawLoad: Int) : InnodigymP1Action
+    data class StartAt(val expectedRawLoad: Int, val extended: Boolean = false) : InnodigymP1Action
     data object Stop : InnodigymP1Action
 }
 
@@ -76,7 +78,16 @@ internal suspend fun runInnodigymP1Control(
         }
     }
 
-    suspend fun runStandard(expectedRawLoad: Int) {
+    // Select atomically so a poll boundary cannot cancel an already received Stop.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    suspend fun nextAction(): ChannelResult<InnodigymP1Action>? = select {
+        actions.onReceiveCatching { it }
+        onTimeout(300L) { null }
+    }
+
+    suspend fun runStandard(expectedRawLoad: Int, extended: Boolean = false) {
+        // Extra time is opt-in for a single trial at the minimum setting only.
+        if (extended && expectedRawLoad != 20) return
         if (!InnodigymP1ControlState(telemetry, mayBeRunning).canStart ||
             telemetry.loadFieldsRaw[0] != expectedRawLoad
         ) return
@@ -84,7 +95,7 @@ internal suspend fun runInnodigymP1Control(
         // Arm cleanup before writing because a write may reach the device even if it throws.
         mayBeRunning = true
         publish()
-        withTimeoutOrNull(10.seconds) {
+        withTimeoutOrNull(if (extended) 15.seconds else 10.seconds) {
             send(InnodigymP1Control.start())
             val started = withTimeoutOrNull(2_500) confirmation@{
                 do {
@@ -100,7 +111,7 @@ internal suspend fun runInnodigymP1Control(
                     telemetry.loadFieldsRaw.take(2) == listOf(expectedRawLoad, expectedRawLoad)
                 ) { "P1 Max configuration changed during the set" }
                 publish()
-                if (withTimeoutOrNull(300) { actions.receiveCatching() } != null) break
+                if (nextAction() != null) break
                 telemetry = readUnlessInterrupted() ?: break
             }
         }
@@ -110,7 +121,7 @@ internal suspend fun runInnodigymP1Control(
     publish()
     try {
         while (true) {
-            val next = withTimeoutOrNull(300) { actions.receiveCatching() }
+            val next = nextAction()
             if (next?.isClosed == true) break
             val action = next?.getOrNull()
 
@@ -133,7 +144,7 @@ internal suspend fun runInnodigymP1Control(
                         val fresh = readUnlessInterrupted()
                         if (fresh != null) {
                             telemetry = fresh
-                            runStandard(action.expectedRawLoad)
+                            runStandard(action.expectedRawLoad, action.extended)
                         }
                     }
                 }

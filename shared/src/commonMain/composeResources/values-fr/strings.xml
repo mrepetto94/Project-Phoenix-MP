@@ -130,6 +130,14 @@
     <string name="p1_mark_set">Valider la série</string>
     <string name="p1_needs_load">Choisissez une charge compatible pour cette série.</string>
     <string name="p1_setup_only">Réglage seul. Démarrage disponible en mode Standard.</string>
+    <string name="p1_unverified">Comptage non confirmé</string>
+    <string name="p1_counters">Câbles · %1$d / %2$d répétitions</string>
+    <string name="p1_previous">Dernière série</string>
+    <string name="p1_wait_reps">En attente des dernières répétitions…</string>
+    <string name="p1_long">Choisir le test de 15 s</string>
+    <string name="p1_short">Revenir à 10 s</string>
+    <string name="p1_trial_long">Démarrer · 15 s max</string>
+    <string name="p1_safety_long">Gardez l’arrêt physique à portée de main. Le test standard dure jusqu’à 15 secondes. Utilisez l’arrêt physique si la connexion est perdue.</string>
     <string name="p1_trial">Démarrer · 10 s max</string>
     <string name="p1_local">Séries manuelles. La progression reste disponible jusqu’à la fermeture.</string>
     <string name="p1_running">Résistance active</string>

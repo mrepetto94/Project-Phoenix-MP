@@ -140,6 +140,14 @@
     <string name="p1_mark_set">Satz abhaken</string>
     <string name="p1_needs_load">Zulässige Last für diesen Satz wählen.</string>
     <string name="p1_setup_only">Nur Einrichtung. Start nur im Standardmodus.</string>
+    <string name="p1_unverified">Zählung nicht bestätigt</string>
+    <string name="p1_counters">Seile · %1$d / %2$d Wdh.</string>
+    <string name="p1_previous">Letzter Satz</string>
+    <string name="p1_wait_reps">Warte auf letzte Wiederholungen…</string>
+    <string name="p1_long">15 s testen</string>
+    <string name="p1_short">Zurück zu 10 s</string>
+    <string name="p1_trial_long">Start · max. 15 s</string>
+    <string name="p1_safety_long">Halte den physischen Stopp in Reichweite. Der Standardtest dauert bis zu 15 Sekunden. Verwende bei Verbindungsverlust den physischen Stopp.</string>
     <string name="p1_trial">Start · max. 10 s</string>
     <string name="p1_local">Manuelle Sätze. Fortschritt bis zum Schließen verfügbar.</string>
     <string name="p1_running">Widerstand aktiv</string>
