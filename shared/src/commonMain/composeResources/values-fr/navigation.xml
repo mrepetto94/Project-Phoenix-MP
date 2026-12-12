@@ -1,0 +1,6 @@
+<resources>
+    <string name="tab_stats">Stats</string>
+    <string name="tab_insights">Conseils</string>
+    <string name="tab_home">Accueil</string>
+    <string name="tab_settings">Réglages</string>
+</resources>

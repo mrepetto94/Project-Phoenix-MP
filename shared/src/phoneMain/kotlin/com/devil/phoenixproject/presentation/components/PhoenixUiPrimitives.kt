@@ -286,9 +286,10 @@ fun PhoenixModalDialogFrame(
             Surface(
                 modifier = widthModifier
                     .then(modifier)
-                    .heightIn(max = maxDialogHeight),
+                    .heightIn(max = maxDialogHeight)
+                    .phoenixGlass(MaterialTheme.shapes.large),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(top = Spacing.small)) {

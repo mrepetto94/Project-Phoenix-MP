@@ -1,8 +1,17 @@
 package com.devil.phoenixproject.presentation.screen
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -32,8 +43,13 @@ import com.devil.phoenixproject.domain.model.Routine
 import com.devil.phoenixproject.presentation.components.PhoenixButton
 import com.devil.phoenixproject.presentation.components.PhoenixButtonStyle
 import com.devil.phoenixproject.presentation.components.PhoenixModalDialogFrame
+import com.devil.phoenixproject.presentation.components.PhoenixNavRow
+import com.devil.phoenixproject.presentation.components.PhoenixSegmentedControl
+import com.devil.phoenixproject.presentation.components.PhoenixStatusDot
 import com.devil.phoenixproject.presentation.manager.MachineSafetyUiState
 import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
+import com.devil.phoenixproject.ui.theme.AccessibilityTheme
+import com.devil.phoenixproject.ui.theme.Spacing
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -142,13 +158,17 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         dismissOnClickOutside = false,
         actions = {
             PhoenixButton(stringResource(Res.string.disconnect), onDismiss, Modifier.weight(1f))
-            PhoenixButton(
-                stringResource(Res.string.action_stop),
-                { send(InnodigymP1Action.Stop) },
-                Modifier.weight(1f),
-                style = PhoenixButtonStyle.Destructive,
-                enabled = state != null,
-            )
+            // Stop stays in the pinned action row, independent of the scrollable controls.
+            val colors = MaterialTheme.colorScheme
+            MaterialTheme(colorScheme = colors.copy(primary = colors.error, onPrimary = colors.onError)) {
+                PhoenixButton(
+                    stringResource(Res.string.action_stop),
+                    { send(InnodigymP1Action.Stop) },
+                    Modifier.weight(1f),
+                    style = PhoenixButtonStyle.Primary,
+                    enabled = state != null,
+                )
+            }
         },
     ) {
         if (state == null) {
@@ -158,9 +178,14 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 null -> Res.string.p1_diagnostics_in_progress
                 else -> Res.string.p1_control_failed
             }
-            Text(stringResource(error))
+            Text(
+                stringResource(error),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (failure == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
             if (failure != null) {
-                PhoenixButton(stringResource(Res.string.action_retry), { attempt++ }, Modifier.fillMaxWidth())
+                PhoenixButton(stringResource(Res.string.action_retry), { attempt++ }, Modifier.fillMaxWidth(),
+                    style = PhoenixButtonStyle.Primary)
             }
             return@PhoenixModalDialogFrame
         }
@@ -170,13 +195,24 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         val loads = telemetry.loadFieldsRaw
         val actual = if (loads[0] == loads[1] && loads[0] % 10 == 0) loads[0] / 10 else null
         if (liveMode != null && actual != null && telemetry.modeRaw == telemetry.secondModeRaw) {
-            Text(
-                listOf(stringResource(Res.string.cd_trainer_connected), liveMode.label(),
-                    "$actual " + stringResource(Res.string.weight_kg_per_cable)).joinToString(" · "),
-                style = MaterialTheme.typography.titleSmall,
-            )
+            // The read-back remains separate from the draft load until the device confirms it.
+            Row(
+                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PhoenixStatusDot(AccessibilityTheme.colors.connectedGreen)
+                Column {
+                    Text(stringResource(Res.string.cd_trainer_connected), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        liveMode.label() + " • $actual " + stringResource(Res.string.weight_kg_per_cable),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         } else {
-            Text(stringResource(Res.string.p1_control_failed))
+            Text(stringResource(Res.string.p1_control_failed), color = MaterialTheme.colorScheme.error)
         }
         count?.let { reps ->
             val label = when {
@@ -184,13 +220,30 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 reps.first == reps.second -> stringResource(Res.string.recovery_reps_count, reps.first)
                 else -> stringResource(Res.string.p1_counters, reps.first, reps.second)
             }
-            val prefix = if (state.mayBeRunning) "" else stringResource(Res.string.p1_previous) + " · "
-            Text(prefix + label, style = MaterialTheme.typography.titleMedium)
-            if (reps.settling) Text(stringResource(Res.string.p1_wait_reps))
+            val prefix = if (state.mayBeRunning) "" else stringResource(Res.string.p1_previous) + " • "
+            val liveCount = state.mayBeRunning && reps.valid && reps.first == reps.second
+            Text(
+                prefix + label,
+                modifier = Modifier.fillMaxWidth(),
+                style = if (liveCount) MaterialTheme.typography.displayMedium else MaterialTheme.typography.titleMedium,
+                color = if (reps.valid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                textAlign = if (state.mayBeRunning) TextAlign.Center else TextAlign.Start,
+            )
+            if (reps.settling) Text(
+                stringResource(Res.string.p1_wait_reps),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (state.mayBeRunning || !state.canConfigure) {
             if (telemetry.phaseOneRaw == 4 && telemetry.phaseTwoRaw == 4) {
-                Text(stringResource(Res.string.p1_running))
+                Text(
+                    stringResource(Res.string.p1_running),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                )
             }
             Text(stringResource(if (extendedTrial) Res.string.p1_safety_long else Res.string.p1_control_safety))
             return@PhoenixModalDialogFrame
@@ -210,24 +263,38 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
             if (routines.isEmpty()) Text(stringResource(Res.string.empty_no_routines_message))
             return@PhoenixModalDialogFrame
         }
-        PhoenixButton(stringResource(Res.string.home_action_routines), { choosing = true },
-            Modifier.fillMaxWidth(), enabled = ready)
+        PhoenixNavRow(
+            title = stringResource(Res.string.home_action_routines),
+            onClick = { choosing = true },
+            leadingIcon = Icons.AutoMirrored.Filled.FormatListBulleted,
+            leadingTint = MaterialTheme.colorScheme.primary,
+            enabled = ready,
+        )
         if (plan != null) {
             if (set == null) {
                 Text(stringResource(if (plan.sets.isEmpty()) Res.string.routine_editor_empty_prompt else Res.string.rest_workout_complete))
                 PhoenixButton(stringResource(Res.string.p1_free), { routine = null }, Modifier.fillMaxWidth())
                 return@PhoenixModalDialogFrame
             }
-            Text(set.exerciseName, style = MaterialTheme.typography.titleMedium)
+            Text(set.exerciseName, style = MaterialTheme.typography.titleLarge)
             val target = when {
                 set.durationSeconds != null -> stringResource(Res.string.hud_seconds_short, set.durationSeconds)
                 set.reps != null -> stringResource(Res.string.label_reps) + " " + set.reps
                 else -> stringResource(Res.string.label_amrap)
             }
-            Text(stringResource(Res.string.rest_set_of, set.setNumber, set.setCount) + " · " + target)
+            Text(
+                stringResource(Res.string.rest_set_of, set.setNumber, set.setCount) + " • " + target,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (set.isWarmup) Text(stringResource(Res.string.hud_warmup_label))
             if (plan.restSeconds > 0) {
-                Text(stringResource(Res.string.rest_seconds_remaining, remaining))
+                Text(
+                    stringResource(Res.string.rest_seconds_remaining, remaining),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
                 PhoenixButton(stringResource(Res.string.rest_skip), { progress = plan.finishRest() }, Modifier.fillMaxWidth())
                 return@PhoenixModalDialogFrame
             }
@@ -265,7 +332,7 @@ private fun InnodigymP1Mode.label() = stringResource(when (this) {
 })
 
 @Composable
-private fun P1LoadControls(
+internal fun P1LoadControls(
     state: InnodigymP1ControlState,
     plan: InnodigymP1Routine?,
     ready: Boolean,
@@ -285,10 +352,18 @@ private fun P1LoadControls(
         kg = weight
         onOverride(next, weight)
     }
-    PhoenixButton(mode.label(), {
-        val next = InnodigymP1Mode.entries[(mode.ordinal + 1) % InnodigymP1Mode.entries.size]
-        select(next, next.allowedKg.first)
-    }, Modifier.fillMaxWidth(), enabled = ready)
+    // Two columns keep long translated names visible without covering Stop with a menu.
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        InnodigymP1Mode.entries.chunked(2).forEach { pair ->
+            PhoenixSegmentedControl(
+                options = pair,
+                selected = mode,
+                onSelect = { next -> if (next != mode) select(next, next.allowedKg.first) },
+                label = { it.label() },
+                enabled = ready,
+            )
+        }
+    }
     val weight = kg
     val range = mode.allowedKg
     if (weight == null) {
@@ -297,10 +372,37 @@ private fun P1LoadControls(
             { select(mode, range.first) }, Modifier.fillMaxWidth(), enabled = ready)
         return
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        PhoenixButton("−", { select(mode, weight - 1) }, enabled = ready && weight > range.first)
-        Text("$weight " + stringResource(Res.string.weight_kg_per_cable))
-        PhoenixButton("+", { select(mode, weight + 1) }, enabled = ready && weight < range.last)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (range.first != range.last) {
+            FilledTonalIconButton(
+                onClick = { select(mode, weight - 1) },
+                modifier = Modifier.size(Spacing.huge),
+                enabled = ready && weight > range.first,
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = stringResource(Res.string.cd_decrease_weight))
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(weight.toString(), style = MaterialTheme.typography.displayMedium)
+            Text(
+                stringResource(Res.string.weight_kg_per_cable),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (range.first != range.last) {
+            FilledTonalIconButton(
+                onClick = { select(mode, weight + 1) },
+                modifier = Modifier.size(Spacing.huge),
+                enabled = ready && weight < range.last,
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.cd_increase_weight))
+            }
+        }
     }
     val matches = state.matches(mode, weight * 10)
     PhoenixButton(stringResource(Res.string.action_apply), {
@@ -309,14 +411,20 @@ private fun P1LoadControls(
     if (mode == InnodigymP1Mode.Standard) {
         var longer by remember(weight, matches) { mutableStateOf(false) }
         if (weight == 2 && matches) {
-            PhoenixButton(stringResource(if (longer) Res.string.p1_short else Res.string.p1_long),
-                { longer = !longer }, Modifier.fillMaxWidth(), enabled = ready)
+            PhoenixSegmentedControl(
+                options = listOf(false, true),
+                selected = longer,
+                onSelect = { longer = it },
+                label = { stringResource(Res.string.hud_seconds_short, if (it) 15 else 10) },
+                enabled = ready,
+            )
         }
         Text(stringResource(if (longer) Res.string.p1_safety_long else Res.string.p1_control_safety),
             style = MaterialTheme.typography.bodySmall)
         PhoenixButton(stringResource(if (longer) Res.string.p1_trial_long else Res.string.p1_trial), {
             send(InnodigymP1Action.StartAt(weight * 10, extended = longer))
-        }, Modifier.fillMaxWidth(), style = PhoenixButtonStyle.Primary, enabled = ready && matches && state.canStart)
+        }, Modifier.fillMaxWidth(), style = PhoenixButtonStyle.Primary, icon = Icons.Default.PlayArrow,
+            enabled = ready && matches && state.canStart)
     } else {
         Text(stringResource(Res.string.p1_setup_only))
     }

@@ -1,6 +1,5 @@
 package com.devil.phoenixproject.presentation.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -59,18 +58,18 @@ import com.devil.phoenixproject.ui.theme.screenBackgroundBrush
 /** Layout measurements shared by screens that follow the Home screen. */
 object PhoenixScreenDefaults {
     val MaxContentWidth = 720.dp
-    val HorizontalPadding = 20.dp
-    val SectionSpacing = 14.dp
+    val HorizontalPadding = 16.dp
+    val SectionSpacing = 16.dp
     val RowSpacing = 8.dp
-    val ContentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp)
+    val ContentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp)
 }
 
-internal const val SELECTED_FILL_ALPHA = 0.22f
+internal const val SELECTED_FILL_ALPHA = 0.12f
 private const val DISABLED_ALPHA = 0.38f
 private const val BORDER_ALPHA = 0.65f
 
 val PhoenixActionShape: Shape = RoundedCornerShape(18.dp)
-val PhoenixPrimaryActionShape: Shape = RoundedCornerShape(24.dp)
+val PhoenixPrimaryActionShape: Shape = CircleShape
 internal val PhoenixSegmentShape: Shape = RoundedCornerShape(14.dp)
 
 @Composable
@@ -210,11 +209,11 @@ fun PhoenixNavRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, tint = leadingTint ?: ink, modifier = Modifier.size(22.dp))
+                Icon(leadingIcon, contentDescription = null, tint = leadingTint ?: if (enabled && !destructive) MaterialTheme.colorScheme.primary else ink, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(12.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ink)
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = ink)
                 if (detail != null) PhoenixMutedText(detail)
             }
             if (endIcon != null) {
@@ -331,16 +330,10 @@ fun PhoenixButton(
     val primary = style == PhoenixButtonStyle.Primary
     val ink = when (style) {
         PhoenixButtonStyle.Primary -> colors.onPrimary
-        PhoenixButtonStyle.Secondary -> colors.onSurface
+        PhoenixButtonStyle.Secondary -> colors.primary
         PhoenixButtonStyle.Destructive -> colors.error
     }
     val active = enabled && !loading
-    val border = when {
-        primary -> null
-        !active -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f))
-        style == PhoenixButtonStyle.Destructive -> BorderStroke(1.dp, colors.error)
-        else -> BorderStroke(1.dp, controlBorderColor())
-    }
     val minHeight = height ?: phoenixActionHeight(primary)
     val iconGap = if (primary) 10.dp else 8.dp
     Button(
@@ -348,14 +341,18 @@ fun PhoenixButton(
         modifier = modifier.heightIn(min = minHeight),
         enabled = active,
         shape = if (primary) PhoenixPrimaryActionShape else PhoenixActionShape,
-        border = border,
+
         elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = if (primary) 3.dp else 0.dp,
+            defaultElevation = 0.dp,
             disabledElevation = 0.dp,
         ),
         contentPadding = PaddingValues(horizontal = if (primary) 18.dp else 12.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) colors.primary else colors.surfaceContainerHigh,
+            containerColor = when (style) {
+                PhoenixButtonStyle.Primary -> colors.primary
+                PhoenixButtonStyle.Secondary -> colors.primary.copy(alpha = .10f)
+                PhoenixButtonStyle.Destructive -> colors.error.copy(alpha = .10f)
+            },
             contentColor = ink,
             disabledContainerColor = colors.surfaceVariant.copy(alpha = 0.55f),
             disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.62f),
@@ -396,7 +393,7 @@ internal fun Modifier.phoenixSegmentTrack(): Modifier = this
 /** Fill behind a segment: a primary tint when selected. */
 @Composable
 internal fun phoenixSegmentFill(selected: Boolean): Color =
-    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = SELECTED_FILL_ALPHA) else Color.Transparent
+    if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
 
 /** Single-choice selector. Each segment is a 48dp target around a 40dp highlight. */
 @Composable
@@ -412,7 +409,7 @@ fun <T> PhoenixSegmentedControl(
         modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else DISABLED_ALPHA),
         shape = PhoenixActionShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, controlBorderColor()),
+
     ) {
         Row(modifier = Modifier.padding(horizontal = 4.dp).selectableGroup()) {
             options.forEach { option ->
@@ -435,7 +432,7 @@ fun <T> PhoenixSegmentedControl(
                             .clip(PhoenixSegmentShape)
                             .background(
                                 if (isSelected) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = SELECTED_FILL_ALPHA)
+                                    MaterialTheme.colorScheme.surface
                                 } else {
                                     Color.Transparent
                                 },
@@ -485,9 +482,9 @@ fun PhoenixFilterPill(
     ) {
         Surface(
             shape = CircleShape,
-            color = if (selected) colors.primary.copy(alpha = SELECTED_FILL_ALPHA) else colors.surfaceContainerHigh,
-            contentColor = if (selected) colors.primary else colors.onSurfaceVariant,
-            border = BorderStroke(1.dp, if (selected) Color.Transparent else controlBorderColor()),
+            color = if (selected) colors.primary else colors.surfaceContainerHigh,
+            contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+
         ) {
             Row(
                 modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 6.dp),

@@ -43,7 +43,7 @@ class FirstRunScreensRenderTest {
     private var accepted = 0
 
     @Test
-    fun splashIsDarkEvenInTheLightTheme() = splash(ThemeMode.LIGHT, "splash.png")
+    fun splashUsesLightTheme() = splash(ThemeMode.LIGHT, "splash.png")
 
     @Test
     @Config(qualifiers = SMALL)
@@ -95,7 +95,6 @@ class FirstRunScreensRenderTest {
     }
 
     private fun splash(themeMode: ThemeMode, name: String, fontScale: Float = 1f) {
-        // Embers and breathing never settle, so drive the clock by hand.
         rule.mainClock.autoAdvance = false
         rule.setScreen(themeMode, fontScale) { SplashScreen() }
         rule.mainClock.advanceTimeBy(3_000)

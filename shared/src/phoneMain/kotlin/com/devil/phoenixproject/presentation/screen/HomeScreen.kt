@@ -1,7 +1,6 @@
 package com.devil.phoenixproject.presentation.screen
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,23 +9,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,11 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.devil.phoenixproject.data.repository.ActiveCycleAction
@@ -56,19 +56,19 @@ import com.devil.phoenixproject.presentation.manager.HistoryItem
 import com.devil.phoenixproject.presentation.manager.SingleSessionHistoryItem
 import com.devil.phoenixproject.presentation.util.AchievedLoadPresentation
 import com.devil.phoenixproject.presentation.util.rememberBodyweightExerciseIds
-import com.devil.phoenixproject.presentation.components.AnimatedActionButton
-import com.devil.phoenixproject.presentation.components.IconAnimation
+import com.devil.phoenixproject.presentation.components.PhoenixButton
+import com.devil.phoenixproject.presentation.components.PhoenixButtonStyle
+import com.devil.phoenixproject.presentation.components.PhoenixGroupCard
+import com.devil.phoenixproject.presentation.components.PhoenixMutedText
+import com.devil.phoenixproject.presentation.components.PhoenixNavRow
+import com.devil.phoenixproject.presentation.components.PhoenixScreenBackground
 import com.devil.phoenixproject.presentation.components.PhoenixActivityRow
 import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
 import com.devil.phoenixproject.presentation.components.PhoenixSectionTitle
 import com.devil.phoenixproject.presentation.navigation.NavigationRoutes
-import com.devil.phoenixproject.presentation.util.LocalPlatformAccessibilitySettings
-import com.devil.phoenixproject.presentation.util.LocalWindowSizeClass
-import com.devil.phoenixproject.presentation.util.WindowHeightSizeClass
-import com.devil.phoenixproject.presentation.util.WindowWidthSizeClass
 import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
 import com.devil.phoenixproject.presentation.viewmodel.RoutineResumeEntryPoint
-import com.devil.phoenixproject.ui.theme.screenBackgroundBrush
+import com.devil.phoenixproject.ui.theme.Spacing
 import com.devil.phoenixproject.util.KmpUtils
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -83,6 +83,8 @@ import projectphoenix.shared.generated.resources.cd_strength_assessment_cta
 import projectphoenix.shared.generated.resources.strength_assessment_cta_title
 import projectphoenix.shared.generated.resources.cd_start_workout
 import projectphoenix.shared.generated.resources.cd_streak
+import projectphoenix.shared.generated.resources.cd_workout_completed
+import projectphoenix.shared.generated.resources.insights_this_week
 import projectphoenix.shared.generated.resources.cycles_day_numbered
 import projectphoenix.shared.generated.resources.home_action_cycles
 import projectphoenix.shared.generated.resources.home_action_routines
@@ -90,8 +92,6 @@ import projectphoenix.shared.generated.resources.home_cd_open_cycles
 import projectphoenix.shared.generated.resources.home_cd_open_just_lift
 import projectphoenix.shared.generated.resources.home_cd_open_routines
 import projectphoenix.shared.generated.resources.home_cd_open_single_exercise
-import projectphoenix.shared.generated.resources.home_cycle_day_named
-import projectphoenix.shared.generated.resources.home_cycle_day_numbered
 import projectphoenix.shared.generated.resources.home_no_recent_workouts
 import projectphoenix.shared.generated.resources.home_no_routine_assigned
 import projectphoenix.shared.generated.resources.home_recent_activity
@@ -164,11 +164,6 @@ fun HomeScreen(
             routines.find { it.id == routineId }
         }
     }
-    val fontScale = LocalDensity.current.fontScale
-    val platformAccessibilitySettings = LocalPlatformAccessibilitySettings.current
-    val windowSizeClass = LocalWindowSizeClass.current
-    val stackedShortcuts = fontScale >= 1.15f || platformAccessibilitySettings.boldTextEnabled
-    val compactVerticalSpace = windowSizeClass.heightSizeClass == WindowHeightSizeClass.Compact && !stackedShortcuts
     val cycle = activeCycle
     val runnableCycleStart = if (
         cycle != null && cycle.profileId == profileId &&
@@ -194,26 +189,23 @@ fun HomeScreen(
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(screenBackgroundBrush()),
-    ) {
+    PhoenixScreenBackground {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compactVerticalSpace) 10.dp else 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxSize(),
+            contentPadding = PhoenixScreenDefaults.ContentPadding,
+            verticalArrangement = Arrangement.spacedBy(Spacing.large),
         ) {
+            item(key = "weekly-compliance") {
+                WeeklyComplianceStrip(history = recentSessions, workoutStreak = workoutStreak)
+            }
+
             item(key = "launch-pad") {
                 HomeLaunchPad(
-                    activeCycle = activeCycle,
+                    activeCycle = activeCycle?.takeIf { it.profileId == profileId },
                     currentDayNumber = currentCycleDayNumber,
                     currentDayName = currentCycleDay?.name,
                     currentRoutine = currentCycleRoutine,
                     runnableCycleStart = runnableCycleStart,
-                    stackedShortcuts = stackedShortcuts,
-                    compactVerticalSpace = compactVerticalSpace,
                     onStartCycleWorkout = ::startCycleWorkout,
                     onJustLift = { navController.navigate(NavigationRoutes.JustLift.route) },
                     assessmentProfileId = assessmentProfileId,
@@ -221,29 +213,11 @@ fun HomeScreen(
                     onSingleExercise = { navController.navigate(NavigationRoutes.SingleExercise.route) },
                     onRoutines = { navController.navigate(NavigationRoutes.DailyRoutines.route) },
                     onCycles = { navController.navigate(NavigationRoutes.TrainingCycles.route) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = HOME_CONTENT_MAX_WIDTH),
-                )
-            }
-
-            item(key = "weekly-compliance") {
-                WeeklyComplianceStrip(
-                    history = recentSessions,
-                    workoutStreak = workoutStreak,
-                    compact = compactVerticalSpace,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = HOME_CONTENT_MAX_WIDTH),
                 )
             }
 
             item(key = "recent-activity") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = HOME_CONTENT_MAX_WIDTH),
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     PhoenixSectionTitle(stringResource(Res.string.home_recent_activity))
                     HomeRecentActivityContent(
                         history = recentActivityHistory,
@@ -278,14 +252,12 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeLaunchPad(
+internal fun HomeLaunchPad(
     activeCycle: TrainingCycle?,
     currentDayNumber: Int,
     currentDayName: String?,
     currentRoutine: Routine?,
     runnableCycleStart: CycleStartRequest?,
-    stackedShortcuts: Boolean,
-    compactVerticalSpace: Boolean,
     onStartCycleWorkout: (CycleStartRequest) -> Unit,
     onJustLift: () -> Unit,
     assessmentProfileId: String?,
@@ -293,334 +265,203 @@ private fun HomeLaunchPad(
     onSingleExercise: () -> Unit,
     onRoutines: () -> Unit,
     onCycles: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val cycleStatus = activeCycle?.let { cycle ->
-        when {
-            runnableCycleStart != null && currentRoutine != null -> currentRoutine.name
-            currentDayName != null -> stringResource(Res.string.home_cycle_day_named, currentDayName, cycle.name)
-            else -> stringResource(Res.string.home_cycle_day_numbered, currentDayNumber, cycle.name)
-        }
-    }
-    val primaryHeight = if (compactVerticalSpace) 56.dp else 72.dp
-    val shortcutHeight = if (compactVerticalSpace) 48.dp else 60.dp
-    val launchSpacing = if (compactVerticalSpace) 6.dp else 10.dp
-    val startWorkoutLabel = stringResource(Res.string.start_workout)
-    val startWorkoutContentDescription = stringResource(Res.string.cd_start_workout)
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(launchSpacing),
-    ) {
-        val cycleStart = runnableCycleStart
-        if (cycleStart != null && currentRoutine != null) {
-            AnimatedActionButton(
-                label = startWorkoutLabel,
-                supportingText = cycleStatus,
-                icon = Icons.Default.PlayArrow,
-                onClick = {
-                    onStartCycleWorkout(cycleStart)
-                },
-                isPrimary = true,
-                iconAnimation = IconAnimation.PULSE,
-                contentDescription = startWorkoutContentDescription,
-                heightOverride = primaryHeight,
-                allowTwoLineLabel = true,
-            )
-        }
-
-        ShortcutActions(
-            actions = buildHomeShortcutActions(
-                onSingleExercise = onSingleExercise,
-                onRoutines = onRoutines,
-                onCycles = onCycles,
-                singleExerciseLabel = stringResource(Res.string.nav_single_exercise),
-                singleExerciseContentDescription = stringResource(Res.string.home_cd_open_single_exercise),
-                routinesLabel = stringResource(Res.string.home_action_routines),
-                routinesContentDescription = stringResource(Res.string.home_cd_open_routines),
-                cyclesLabel = stringResource(Res.string.home_action_cycles),
-                cyclesContentDescription = stringResource(Res.string.home_cd_open_cycles),
-            ),
-            stacked = stackedShortcuts,
-            buttonHeight = shortcutHeight,
-        )
-
-        AnimatedActionButton(
-            label = stringResource(Res.string.just_lift),
-            icon = Icons.Default.LocalFireDepartment,
-            onClick = onJustLift,
-            isPrimary = true,
-            isFireButton = true,
-            iconAnimation = IconAnimation.FIRE,
-            contentDescription = stringResource(Res.string.home_cd_open_just_lift),
-            heightOverride = primaryHeight,
-            allowTwoLineLabel = true,
-        )
-
-        HomeAssessmentShortcut(assessmentProfileId, onNavigateToStrengthAssessment)
-
+    val canStartCycle = runnableCycleStart != null
+    val launchDescription = stringResource(
+        if (canStartCycle) Res.string.cd_start_workout else Res.string.home_cd_open_just_lift,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing)) {
         if (activeCycle != null) {
-            CycleContextRow(
-                cycle = activeCycle,
-                dayNumber = currentDayNumber,
-                dayName = currentDayName,
-                routineName = currentRoutine?.name,
+            PhoenixNavRow(
+                title = activeCycle.name,
+                detail = listOfNotNull(
+                    stringResource(Res.string.cycles_day_numbered, currentDayNumber),
+                    currentDayName,
+                    currentRoutine?.name ?: stringResource(Res.string.home_no_routine_assigned),
+                ).distinct().joinToString(" • "),
                 onClick = onCycles,
             )
+        }
+
+        PhoenixButton(
+            label = stringResource(if (canStartCycle) Res.string.start_workout else Res.string.just_lift),
+            onClick = {
+                if (runnableCycleStart != null) onStartCycleWorkout(runnableCycleStart) else onJustLift()
+            },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = launchDescription },
+            style = PhoenixButtonStyle.Primary,
+            icon = Icons.Default.PlayArrow,
+            height = Spacing.huge + Spacing.small,
+        )
+
+        val actions = buildHomeShortcutActions(
+            onSingleExercise = onSingleExercise,
+            onRoutines = onRoutines,
+            onCycles = onCycles,
+            singleExerciseLabel = stringResource(Res.string.nav_single_exercise),
+            singleExerciseContentDescription = stringResource(Res.string.home_cd_open_single_exercise),
+            routinesLabel = stringResource(Res.string.home_action_routines),
+            routinesContentDescription = stringResource(Res.string.home_cd_open_routines),
+            cyclesLabel = stringResource(Res.string.home_action_cycles),
+            cyclesContentDescription = stringResource(Res.string.home_cd_open_cycles),
+        )
+        PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+            if (canStartCycle) {
+                HomeShortcutRow(
+                    label = stringResource(Res.string.just_lift),
+                    description = stringResource(Res.string.home_cd_open_just_lift),
+                    icon = Icons.Default.PlayArrow,
+                    onClick = onJustLift,
+                )
+                HomeSeparator()
+            }
+            actions.forEach { action ->
+                HomeShortcutRow(action.label, action.contentDescription, action.icon, action.onClick, action.enabled)
+                HomeSeparator()
+            }
+            HomeAssessmentShortcut(assessmentProfileId, onNavigateToStrengthAssessment)
         }
     }
 }
 
 @Composable
-internal fun HomeAssessmentShortcut(profileId: String?, onNavigate: (String) -> Unit) {
-    AnimatedActionButton(
-        label = stringResource(Res.string.strength_assessment_cta_title),
-        icon = Icons.Outlined.FitnessCenter,
-        onClick = { profileId?.takeIf { it.isNotBlank() }?.let(onNavigate) },
-        enabled = !profileId.isNullOrBlank(),
-        isPrimary = false,
-        contentDescription = stringResource(Res.string.cd_strength_assessment_cta),
-        allowTwoLineLabel = true,
+private fun HomeSeparator() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = Spacing.huge, end = Spacing.medium),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
     )
 }
 
 @Composable
-private fun ShortcutActions(actions: List<HomeActionSpec>, stacked: Boolean, buttonHeight: androidx.compose.ui.unit.Dp) {
-    val isWideScreen = LocalWindowSizeClass.current.widthSizeClass != WindowWidthSizeClass.Compact
-    if (stacked) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.forEach { action ->
-                AnimatedActionButton(
-                    label = action.label,
-                    icon = action.icon,
-                    onClick = action.onClick,
-                    isPrimary = false,
-                    iconAnimation = action.iconAnimation,
-                    contentDescription = action.contentDescription,
-                    heightOverride = buttonHeight,
-                    allowTwoLineLabel = true,
-                    enabled = action.enabled,
-                )
-            }
-        }
-    } else if (isWideScreen && actions.size <= 3) {
-        // C-14: Balanced equal-width 3-up pill row on Medium/Expanded widths
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            actions.forEach { action ->
-                AnimatedActionButton(
-                    label = action.label,
-                    icon = action.icon,
-                    onClick = action.onClick,
-                    isPrimary = false,
-                    iconAnimation = action.iconAnimation,
-                    contentDescription = action.contentDescription,
-                    heightOverride = buttonHeight,
-                    allowTwoLineLabel = true,
-                    enabled = action.enabled,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    } else {
-        // C-14: On compact phones, pair the top 2 and span any trailing odd action cleanly full width
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.chunked(2).forEach { rowActions ->
-                if (rowActions.size == 1) {
-                    val action = rowActions.first()
-                    AnimatedActionButton(
-                        label = action.label,
-                        icon = action.icon,
-                        onClick = action.onClick,
-                        isPrimary = false,
-                        iconAnimation = action.iconAnimation,
-                        contentDescription = action.contentDescription,
-                        heightOverride = buttonHeight,
-                        allowTwoLineLabel = true,
-                        enabled = action.enabled,
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowActions.forEach { action ->
-                            AnimatedActionButton(
-                                label = action.label,
-                                icon = action.icon,
-                                onClick = action.onClick,
-                                isPrimary = false,
-                                iconAnimation = action.iconAnimation,
-                                contentDescription = action.contentDescription,
-                                heightOverride = buttonHeight,
-                                allowTwoLineLabel = true,
-                                enabled = action.enabled,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+private fun HomeShortcutRow(
+    label: String,
+    description: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    PhoenixNavRow(
+        title = label,
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = description },
+        enabled = enabled,
+        leadingIcon = icon,
+        leadingTint = if (enabled) MaterialTheme.colorScheme.primary else null,
+    )
 }
 
 @Composable
-private fun CycleContextRow(cycle: TrainingCycle, dayNumber: Int, dayName: String?, routineName: String?, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+internal fun HomeAssessmentShortcut(profileId: String?, onNavigate: (String) -> Unit) {
+    HomeShortcutRow(
+        label = stringResource(Res.string.strength_assessment_cta_title),
+        description = stringResource(Res.string.cd_strength_assessment_cta),
+        icon = Icons.Default.BarChart,
+        onClick = { profileId?.takeIf { it.isNotBlank() }?.let(onNavigate) },
+        enabled = !profileId.isNullOrBlank(),
+    )
+}
+
+@Composable
+internal fun WeeklyComplianceStrip(history: List<WorkoutSession>, workoutStreak: Int?) {
+    val zone = TimeZone.currentSystemDefault()
+    val today = Clock.System.now().toLocalDateTime(zone).date
+    val monday = today.toEpochDays() - today.dayOfWeek.ordinal
+    val activeDates = remember(history, zone, monday) {
+        history.mapNotNullTo(mutableSetOf()) { session ->
+            val date = Instant.fromEpochMilliseconds(session.timestamp).toLocalDateTime(zone).date
+            date.takeIf { it.toEpochDays() - monday in 0..6 }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = cycle.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = listOfNotNull(
-                        stringResource(Res.string.cycles_day_numbered, dayNumber),
-                        dayName,
-                        routineName ?: stringResource(Res.string.home_no_routine_assigned),
-                    ).joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+            Text(
+                stringResource(Res.string.insights_this_week),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-        }
-    }
-}
-
-@Composable
-private fun WeeklyComplianceStrip(
-    history: List<WorkoutSession>,
-    workoutStreak: Int?,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-    val mondayOffset = today.dayOfWeek.ordinal
-    val mondayEpochDays = today.toEpochDays() - mondayOffset
-    val weekDays = (0..6).map { LocalDate.fromEpochDays(mondayEpochDays + it) }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            weekDays.forEach { date ->
-                val hasWorkout = history.any { session ->
-                    val sessionDate = Instant.fromEpochMilliseconds(session.timestamp)
-                        .toLocalDateTime(TimeZone.currentSystemDefault()).date
-                    sessionDate == date
-                }
-
-                val weekdayLetter = when (date.dayOfWeek) {
-                    DayOfWeek.MONDAY -> stringResource(Res.string.weekday_initial_mon)
-                    DayOfWeek.TUESDAY -> stringResource(Res.string.weekday_initial_tue)
-                    DayOfWeek.WEDNESDAY -> stringResource(Res.string.weekday_initial_wed)
-                    DayOfWeek.THURSDAY -> stringResource(Res.string.weekday_initial_thu)
-                    DayOfWeek.FRIDAY -> stringResource(Res.string.weekday_initial_fri)
-                    DayOfWeek.SATURDAY -> stringResource(Res.string.weekday_initial_sat)
-                    DayOfWeek.SUNDAY -> stringResource(Res.string.weekday_initial_sun)
-                }
-                ComplianceDot(
-                    letter = weekdayLetter,
-                    isActive = hasWorkout,
-                    isToday = date == today,
-                )
-            }
-        }
-
-        if (workoutStreak != null && workoutStreak > 0) {
-            val streakTopPadding = if (compact) 4.dp else 6.dp
-            val streakIconSize = if (compact) 16.dp else 20.dp
-            val streakLabelStyle = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
-            Surface(
-                modifier = Modifier.padding(top = streakTopPadding),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
+            if (workoutStreak != null && workoutStreak > 0) {
                 Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(
-                        horizontal = if (compact) 10.dp else 12.dp,
-                        vertical = if (compact) 3.dp else 4.dp,
-                    ),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
                 ) {
                     Icon(
                         Icons.Default.LocalFireDepartment,
                         contentDescription = stringResource(Res.string.cd_streak),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(streakIconSize),
+                        modifier = Modifier.size(Spacing.medium),
                     )
-                    Spacer(Modifier.width(4.dp))
                     Text(
-                        "$workoutStreak",
-                        style = streakLabelStyle,
-                        fontWeight = FontWeight.Bold,
+                        workoutStreak.toString(),
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            repeat(7) { offset ->
+                val date = LocalDate.fromEpochDays(monday + offset)
+                WeekDate(
+                    date = date,
+                    isActive = date in activeDates,
+                    isToday = date == today,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ComplianceDot(letter: String, isActive: Boolean, isToday: Boolean) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun WeekDate(date: LocalDate, isActive: Boolean, isToday: Boolean, modifier: Modifier) {
+    val letter = when (date.dayOfWeek) {
+        DayOfWeek.MONDAY -> Res.string.weekday_initial_mon
+        DayOfWeek.TUESDAY -> Res.string.weekday_initial_tue
+        DayOfWeek.WEDNESDAY -> Res.string.weekday_initial_wed
+        DayOfWeek.THURSDAY -> Res.string.weekday_initial_thu
+        DayOfWeek.FRIDAY -> Res.string.weekday_initial_fri
+        DayOfWeek.SATURDAY -> Res.string.weekday_initial_sat
+        DayOfWeek.SUNDAY -> Res.string.weekday_initial_sun
+    }
+    val completed = stringResource(Res.string.cd_workout_completed)
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            if (isToday) selected = true
+            if (isActive) stateDescription = completed
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
+    ) {
         Text(
-            text = letter,
+            text = stringResource(letter),
             style = MaterialTheme.typography.labelSmall,
-            color = if (isToday) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+            color = if (isToday) colors.primary else colors.onSurfaceVariant,
         )
-        Spacer(Modifier.height(4.dp))
         Box(
             modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        isActive -> MaterialTheme.colorScheme.primary
-                        isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    },
-                )
-                .then(
-                    if (isToday && !isActive) {
-                        Modifier.border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .sizeIn(minWidth = Spacing.extraLarge, minHeight = Spacing.extraLarge)
+                .background(if (isToday) colors.primary else Color.Transparent, CircleShape)
+                .padding(Spacing.extraSmall),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = date.day.toString(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                color = if (isToday) colors.onPrimary else colors.onSurface,
+                maxLines = 1,
+            )
+        }
+        Spacer(
+            Modifier.size(Spacing.extraSmall)
+                .background(if (isActive) colors.primary else Color.Transparent, CircleShape),
         )
     }
 }
@@ -648,14 +489,11 @@ private fun RecentActivitySummary(
     onExerciseClick: (String) -> Unit,
 ) {
     if (history.isEmpty()) {
-        Text(
-            stringResource(Res.string.home_no_recent_workouts),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        PhoenixMutedText(stringResource(Res.string.home_no_recent_workouts))
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            history.forEach { item ->
+        PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+            history.forEachIndexed { index, item ->
+                if (index > 0) HomeSeparator()
                 when (item) {
                     is GroupedRoutineHistoryItem -> {
                         val setCount = item.sessions.size
@@ -676,6 +514,7 @@ private fun RecentActivitySummary(
                         )
                         PhoenixActivityRow(
                             title = item.routineName,
+                            leadingIcon = Icons.AutoMirrored.Filled.FormatListBulleted,
                             details = listOf(detail, recentActivityTimestamp(item.timestamp)),
                         )
                     }
@@ -684,6 +523,7 @@ private fun RecentActivitySummary(
                         val replayExerciseId = session.replayExerciseId()
                         PhoenixActivityRow(
                             title = session.exerciseName ?: stringResource(Res.string.home_workout_session_fallback),
+                            leadingIcon = Icons.Outlined.FitnessCenter,
                             details = listOf(
                                 AchievedLoadPresentation.homeRecentActivityLine(
                                     session,
@@ -720,7 +560,7 @@ internal fun formatRecentActivityDateTime(
 ): String =
     "${KmpUtils.formatTimestamp(timestamp, datePattern)}$separator${KmpUtils.formatTimestamp(timestamp, timePattern)}"
 
-private data class CycleStartRequest(
+internal data class CycleStartRequest(
     val routineId: String,
     val cycleId: String,
     val dayNumber: Int,
@@ -760,7 +600,6 @@ internal fun buildHomeShortcutActions(
         contentDescription = cyclesContentDescription,
         icon = Icons.Default.Loop,
         onClick = onCycles,
-        iconAnimation = IconAnimation.ROTATE,
     ),
 )
 
@@ -769,6 +608,5 @@ internal data class HomeActionSpec(
     val contentDescription: String,
     val icon: ImageVector,
     val onClick: () -> Unit,
-    val iconAnimation: IconAnimation = IconAnimation.NONE,
     val enabled: Boolean = true,
 )

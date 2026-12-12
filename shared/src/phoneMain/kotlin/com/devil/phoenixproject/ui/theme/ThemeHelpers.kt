@@ -33,47 +33,24 @@ fun screenBackgroundBrush(): Brush {
         val baseSurface = colorScheme.surfaceContainerLowest.copy(alpha = 1f)
         Brush.verticalGradient(
             0.0f to baseSurface,
-            0.5f to colorScheme.primary.copy(alpha = 0.12f).compositeOver(baseSurface),
+            0.5f to colorScheme.primary.copy(alpha = 0.025f).compositeOver(baseSurface),
             1.0f to baseSurface,
         )
     } else {
         val baseSurface = colorScheme.surfaceContainerLowest.copy(alpha = 1f)
-        val bottomSurface = colorScheme.surface.copy(alpha = 1f)
+        val bottomSurface = colorScheme.surfaceContainerLowest.copy(alpha = 1f)
         Brush.verticalGradient(
             0.0f to baseSurface,
-            0.5f to colorScheme.primary.copy(alpha = 0.15f).compositeOver(baseSurface),
+            0.5f to colorScheme.primary.copy(alpha = 0.018f).compositeOver(baseSurface),
             1.0f to bottomSurface,
         )
     }
 }
 
-/**
- * Returns an opaque vertical gradient brush for celebration screens (e.g. RoutineCompleteScreen).
- * Uses the flame triplet (FlameOrange / FlameYellow / FlameRed) composited over an opaque
- * surface base colour so the Activity window never bleeds through.
- */
+/** A light accent wash marks the end of a workout without obscuring its metrics. */
 @Composable
 fun celebrationBackgroundBrush(): Brush {
-    val isDark = isDarkBackground()
-    val colorScheme = MaterialTheme.colorScheme
-    return if (isDark) {
-        val baseSurface = colorScheme.surfaceContainerLowest.copy(alpha = 1f)
-        Brush.verticalGradient(
-            0.00f to baseSurface,
-            0.25f to FlameOrange.copy(alpha = 0.20f).compositeOver(baseSurface),
-            0.50f to FlameYellow.copy(alpha = 0.15f).compositeOver(baseSurface),
-            0.75f to FlameRed.copy(alpha = 0.15f).compositeOver(baseSurface),
-            1.00f to baseSurface,
-        )
-    } else {
-        val baseSurface = colorScheme.surfaceContainerLowest.copy(alpha = 1f)
-        val bottomSurface = colorScheme.surface.copy(alpha = 1f)
-        Brush.verticalGradient(
-            0.00f to baseSurface,
-            0.25f to FlameOrange.copy(alpha = 0.10f).compositeOver(baseSurface),
-            0.50f to FlameYellow.copy(alpha = 0.08f).compositeOver(baseSurface),
-            0.75f to FlameRed.copy(alpha = 0.08f).compositeOver(baseSurface),
-            1.00f to bottomSurface,
-        )
-    }
+    val colors = MaterialTheme.colorScheme
+    val base = colors.surfaceContainerLowest
+    return Brush.verticalGradient(listOf(colors.primary.copy(alpha = .10f).compositeOver(base), base))
 }

@@ -12,6 +12,8 @@ import platform.UIKit.UIAccessibilityBoldTextStatusDidChangeNotification
 import platform.UIKit.UIAccessibilityIsBoldTextEnabled
 import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
+import platform.UIKit.UIAccessibilityIsReduceTransparencyEnabled
+import platform.UIKit.UIAccessibilityReduceTransparencyStatusDidChangeNotification
 
 @Composable
 actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySettings {
@@ -21,6 +23,8 @@ actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySetting
     var reduceMotion by remember {
         mutableStateOf(UIAccessibilityIsReduceMotionEnabled())
     }
+
+    var reduceTransparency by remember { mutableStateOf(UIAccessibilityIsReduceTransparencyEnabled()) }
 
     DisposableEffect(Unit) {
         val boldObserver = NSNotificationCenter.defaultCenter.addObserverForName(
@@ -40,7 +44,14 @@ actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySetting
             },
         )
 
+        val transparencyObserver = NSNotificationCenter.defaultCenter.addObserverForName(
+            name = UIAccessibilityReduceTransparencyStatusDidChangeNotification,
+            `object` = null,
+            queue = NSOperationQueue.mainQueue(),
+            usingBlock = { reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled() },
+        )
         onDispose {
+            NSNotificationCenter.defaultCenter.removeObserver(transparencyObserver)
             NSNotificationCenter.defaultCenter.removeObserver(boldObserver)
             NSNotificationCenter.defaultCenter.removeObserver(reduceMotionObserver)
         }
@@ -49,5 +60,6 @@ actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySetting
     return PlatformAccessibilitySettings(
         boldTextEnabled = boldTextEnabled,
         reduceMotion = reduceMotion,
+        reduceTransparency = reduceTransparency,
     )
 }

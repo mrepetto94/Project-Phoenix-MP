@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,28 +18,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,9 +46,6 @@ import com.devil.phoenixproject.presentation.util.LocalPlatformAccessibilitySett
 import com.devil.phoenixproject.presentation.util.LocalWindowSizeClass
 import com.devil.phoenixproject.presentation.util.WindowWidthSizeClass
 import com.devil.phoenixproject.presentation.util.isCompactAccessibilityLayout
-import kotlin.math.sin
-import kotlin.random.Random
-import kotlinx.coroutines.isActive
 
 /**
  * Icon animation types for AnimatedActionButton.
@@ -76,104 +60,14 @@ enum class IconAnimation {
     FIRE,
 }
 
-private data class FlameParticle(
-    var x: Float,
-    var y: Float,
-    var radius: Float,
-    var speedY: Float,
-    var life: Float = 1.0f,
-    var driftOffset: Float = Random.nextFloat() * 100f,
-)
-
-private fun createFlameParticle(): FlameParticle = FlameParticle(
-    x = Random.nextFloat(),
-    y = 1f + Random.nextFloat() * 0.1f,
-    radius = Random.nextFloat() * 8f + 4f,
-    speedY = Random.nextFloat() * 0.015f + 0.006f,
-)
-
-private fun Modifier.onFire(reduceMotion: Boolean): Modifier = composed {
-    val particles = remember { mutableStateListOf<FlameParticle>() }
-    var time by remember { mutableLongStateOf(0L) }
-
-    if (!reduceMotion) {
-        LaunchedEffect(Unit) {
-            val startTime = withFrameNanos { it }
-            while (isActive) {
-                withFrameNanos { now ->
-                    time = now - startTime
-
-                    val iterator = particles.listIterator()
-                    while (iterator.hasNext()) {
-                        val particle = iterator.next()
-                        particle.y -= particle.speedY
-                        particle.life -= 0.02f
-                        particle.radius *= 0.97f
-
-                        if (particle.life <= 0f || particle.radius < 1f) {
-                            iterator.remove()
-                        }
-                    }
-
-                    if (particles.size < 80) {
-                        repeat(2) {
-                            particles.add(createFlameParticle())
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    drawWithCache {
-        val baseGradient = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF1A0800),
-                Color(0xFF331000),
-                Color(0xFF4D1800),
-            ),
-        )
-        onDrawBehind {
-            drawRect(baseGradient)
-
-            if (!reduceMotion) {
-                particles.forEach { particle ->
-                    val drift = sin((time / 800_000_000f) + particle.driftOffset) * 4f
-                    val color = when {
-                        particle.life > 0.7f -> Color(0xFFFFD700)
-                        particle.life > 0.4f -> Color(0xFFFF6B00)
-                        else -> Color(0xFFFF4500).copy(alpha = (particle.life * 2f).coerceIn(0f, 1f))
-                    }
-
-                    drawCircle(
-                        color = color,
-                        radius = particle.radius,
-                        center = Offset((particle.x * size.width) + drift, particle.y * size.height),
-                        blendMode = BlendMode.Plus,
-                    )
-
-                    if (particle.life > 0.5f) {
-                        drawCircle(
-                            color = Color.White.copy(alpha = (particle.life - 0.5f) * 0.45f),
-                            radius = particle.radius * 0.4f,
-                            center = Offset((particle.x * size.width) + drift, particle.y * size.height),
-                            blendMode = BlendMode.Plus,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** Standard height of a Home-style action button for the current window and text settings. */
 @Composable
 internal fun phoenixActionHeight(isPrimary: Boolean): Dp {
     if (isCompactAccessibilityLayout()) return 72.dp
     return when (LocalWindowSizeClass.current.widthSizeClass) {
-        WindowWidthSizeClass.Expanded -> if (isPrimary) 80.dp else 64.dp
-        WindowWidthSizeClass.Medium -> if (isPrimary) 76.dp else 60.dp
-        WindowWidthSizeClass.Compact -> if (isPrimary) 72.dp else 56.dp
+        WindowWidthSizeClass.Expanded -> if (isPrimary) 64.dp else 56.dp
+        WindowWidthSizeClass.Medium -> if (isPrimary) 60.dp else 52.dp
+        WindowWidthSizeClass.Compact -> if (isPrimary) 56.dp else 48.dp
     }
 }
 
@@ -202,7 +96,7 @@ fun AnimatedActionButton(
 
     val defaultHeight = phoenixActionHeight(isPrimary)
     val buttonHeight = heightOverride ?: defaultHeight
-    val shape = RoundedCornerShape(if (isPrimary || isFireButton) 24.dp else 18.dp)
+    val shape = if (isPrimary || isFireButton) PhoenixPrimaryActionShape else PhoenixActionShape
     val semanticContentDescription = remember(contentDescription, supportingText) {
         listOfNotNull(
             contentDescription,
@@ -244,21 +138,15 @@ fun AnimatedActionButton(
 
     val containerColor = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        isFireButton -> Color(0xFF1A0800)
+        isFireButton -> MaterialTheme.colorScheme.primary
         isPrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val contentColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
-        isFireButton -> Color.White
+        isFireButton -> MaterialTheme.colorScheme.onPrimary
         isPrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSurface
-    }
-    val border = if (!isPrimary && !isFireButton) {
-        val borderAlpha = if (enabled) 0.65f else 0.35f
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = borderAlpha))
-    } else {
-        null
     }
     Surface(
         modifier = modifier
@@ -287,21 +175,11 @@ fun AnimatedActionButton(
         shape = shape,
         color = containerColor,
         contentColor = contentColor,
-        tonalElevation = if (!enabled || isPrimary || isFireButton) 0.dp else 2.dp,
-        shadowElevation = if (!enabled) {
-            0.dp
-        } else if (isPrimary || isFireButton) {
-            3.dp
-        } else {
-            0.dp
-        },
-        border = border,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = buttonHeight)
-                .then(if (isFireButton && enabled) Modifier.clip(shape).onFire(reduceMotion) else Modifier)
                 .padding(horizontal = if (isPrimary) 18.dp else 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {

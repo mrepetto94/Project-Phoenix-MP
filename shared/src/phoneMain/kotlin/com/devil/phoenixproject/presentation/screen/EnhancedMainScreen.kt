@@ -1,6 +1,19 @@
 package com.devil.phoenixproject.presentation.screen
 
 import com.devil.phoenixproject.presentation.components.ShellScreenActions
+import com.devil.phoenixproject.presentation.components.phoenixGlass
+import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
+import com.devil.phoenixproject.ui.theme.Spacing
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.filled.BluetoothDisabled
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.rememberTextMeasurer
+import projectphoenix.shared.generated.resources.tab_stats
+import projectphoenix.shared.generated.resources.tab_insights
+import projectphoenix.shared.generated.resources.tab_home
+import projectphoenix.shared.generated.resources.tab_settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -75,7 +88,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,6 +157,7 @@ import projectphoenix.shared.generated.resources.action_retry
 import projectphoenix.shared.generated.resources.cd_analytics
 import projectphoenix.shared.generated.resources.cd_back
 import projectphoenix.shared.generated.resources.cd_cloud_sync
+import projectphoenix.shared.generated.resources.disconnect
 import projectphoenix.shared.generated.resources.external_workouts
 import projectphoenix.shared.generated.resources.cd_home
 import projectphoenix.shared.generated.resources.cd_open_profile_switcher
@@ -225,7 +238,7 @@ import projectphoenix.shared.generated.resources.workout_save_retry_failed
 /**
  * Enhanced main screen with dynamic top bar and bottom navigation.
  * Provides consistent scaffolding across all screens with:
- * - Dynamic TopAppBar (title, back button, connection status, theme toggle)
+ * - Dynamic TopAppBar (title, back button, connection status, per-screen actions)
  * - Compact bottom navigation (Analytics, Insights, Home, Profile, Settings)
  * - Home opens the existing Workouts destination
  * - Conditional visibility based on current route
@@ -470,8 +483,6 @@ fun EnhancedMainScreen(
         ) {
             val useCompactTopBar = isCompactAccessibilityLayout() ||
                 windowSizeClass.heightSizeClass == WindowHeightSizeClass.Compact
-            val fontScale = LocalDensity.current.fontScale
-            val hideTopBarSubtitle = useCompactTopBar || fontScale >= 1.3f
             // Cycle editor and review publish the cycle name through topBarTitle.
             // On those routes that name wins; a blank name uses the static fallback.
             val cycleFallback = stringResource(Res.string.nav_training_cycle)
@@ -493,7 +504,9 @@ fun EnhancedMainScreen(
                     exerciseName = selectedExerciseName,
                 )
             }
-            val visibleTopBarTitle = if (useCompactTopBar) {
+            val visibleTopBarTitle = if (currentRoute == NavigationRoutes.Home.route) {
+                stringResource(Res.string.external_workouts)
+            } else if (useCompactTopBar || currentRoute == NavigationRoutes.SmartInsights.route) {
                 getCompactScreenTitle(
                     route = currentRoute,
                     title = fullTopBarTitle,
@@ -516,38 +529,32 @@ fun EnhancedMainScreen(
                         val hasScreenActions = topBarActions.current != null
                         TopAppBar(
                             title = {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                                ) {
+                                val typography = MaterialTheme.typography
+                                val titleStyle = when {
+                                    useCompactTopBar || hasScreenActions -> typography.titleMedium
+                                    shouldShowBottomBar -> typography.headlineMedium
+                                    else -> typography.titleLarge
+                                }
+                                val measurer = rememberTextMeasurer()
+                                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    // Preserve room for the connection control and screen-specific actions.
+                                    val style = if (measurer.measure(visibleTopBarTitle, titleStyle).size.width > constraints.maxWidth) {
+                                        typography.titleMedium
+                                    } else {
+                                        titleStyle
+                                    }
                                     Text(
                                         text = visibleTopBarTitle,
-                                        style = if (hideTopBarSubtitle || hasScreenActions) {
-                                            MaterialTheme.typography.titleMedium
-                                        } else {
-                                            MaterialTheme.typography.titleLarge
+                                        modifier = Modifier.clearAndSetSemantics {
+                                            heading()
+                                            contentDescription = fullTopBarTitle
                                         },
+                                        style = style,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (!hideTopBarSubtitle) {
-                                        Text(
-                                            text = stringResource(Res.string.nav_app_fallback),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                brush = Brush.linearGradient(
-                                                    colors = listOf(
-                                                        Color(0xFFF97316),
-                                                        Color(0xFFEF4444),
-                                                    ),
-                                                ),
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
                             },
                             navigationIcon = {
@@ -609,7 +616,7 @@ fun EnhancedMainScreen(
                                 // Connection status icon with text label
                                 ConnectionStatusIndicator(
                                     connectionState = connectionState,
-                                    compact = useCompactTopBar || screenActions != null,
+                                    compact = useCompactTopBar || screenActions != null || showBackButton,
                                     onToggleConnection = {
                                         when {
                                             machineSafetyRecoveryInProgress -> Unit
@@ -628,8 +635,8 @@ fun EnhancedMainScreen(
                         PhoenixBottomNavigationBar(
                             currentRoute = currentRoute,
                             isHomeRoute = isHomeRoute,
-                            isCompactHeight = useCompactTopBar,
-                            analyticsLabel = stringResource(Res.string.nav_analytics),
+                            isCompactHeight = windowSizeClass.heightSizeClass == WindowHeightSizeClass.Compact,
+                            analyticsLabel = stringResource(Res.string.tab_stats),
                             analyticsContentDescription = stringResource(Res.string.cd_analytics),
                             homeContentDescription = stringResource(Res.string.cd_home),
                             insightsContentDescription = stringResource(Res.string.nav_insights),
@@ -848,7 +855,7 @@ fun EnhancedMainScreen(
 }
 
 @Composable
-private fun PhoenixBottomNavigationBar(
+internal fun PhoenixBottomNavigationBar(
     currentRoute: String,
     isHomeRoute: Boolean,
     isCompactHeight: Boolean,
@@ -868,89 +875,101 @@ private fun PhoenixBottomNavigationBar(
     onSettingsClick: () -> Unit,
 ) {
     val containerColor = phoenixBottomNavigationContainerColor(MaterialTheme.colorScheme)
-    val minBarHeight = remember(isCompactHeight) { if (isCompactHeight) 64.dp else 68.dp }
-
+    val labels = mapOf(
+        BottomNavItem.ANALYTICS to analyticsLabel,
+        BottomNavItem.INSIGHTS to stringResource(Res.string.tab_insights),
+        BottomNavItem.HOME to stringResource(Res.string.tab_home),
+        BottomNavItem.PROFILE to profileContentDescription,
+        BottomNavItem.SETTINGS to stringResource(Res.string.tab_settings),
+    )
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(containerColor)
-            .navigationBarsPadding(),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
+        BoxWithConstraints(
+            Modifier
+                .widthIn(max = PhoenixScreenDefaults.MaxContentWidth)
                 .fillMaxWidth()
-                .heightIn(min = minBarHeight)
-                .padding(horizontal = 8.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(vertical = Spacing.extraSmall)
+                .phoenixGlass(CircleShape)
+                .padding(Spacing.extraSmall),
         ) {
-            BottomNavItem.entries.forEach { item ->
-                val icon = when (item) {
-                    BottomNavItem.ANALYTICS -> Icons.Default.BarChart
-                    BottomNavItem.INSIGHTS -> Icons.Default.AutoAwesome
-                    BottomNavItem.HOME -> Icons.Default.Home
-                    BottomNavItem.PROFILE -> Icons.Default.Person
-                    BottomNavItem.SETTINGS -> Icons.Default.Settings
+            // At large Dynamic Type sizes switch the whole bar to icons. All five
+            // targets keep their full accessibility labels and long-press actions.
+            val gap = Spacing.extraSmall
+            val cellWidth = (maxWidth - gap * (labels.size - 1)) / labels.size
+            val availablePx = with(LocalDensity.current) { (cellWidth - Spacing.small).roundToPx() }
+            val showLabels = !isCompactHeight && labels.values.all { text ->
+                measurer.measure(text, labelStyle).size.width <= availablePx
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BottomNavItem.entries.forEach { item ->
+                    val icon = when (item) {
+                        BottomNavItem.ANALYTICS -> Icons.Default.BarChart
+                        BottomNavItem.INSIGHTS -> Icons.Default.AutoAwesome
+                        BottomNavItem.HOME -> Icons.Default.Home
+                        BottomNavItem.PROFILE -> Icons.Default.Person
+                        BottomNavItem.SETTINGS -> Icons.Default.Settings
+                    }
+                    val label = labels.getValue(item).takeIf { showLabels }
+                    val contentDescription = when (item) {
+                        BottomNavItem.ANALYTICS -> analyticsContentDescription
+                        BottomNavItem.INSIGHTS -> insightsContentDescription
+                        BottomNavItem.HOME -> homeContentDescription
+                        BottomNavItem.PROFILE -> profileContentDescription
+                        BottomNavItem.SETTINGS -> settingsContentDescription
+                    }
+                    val selected = when (item) {
+                        BottomNavItem.ANALYTICS -> currentRoute == NavigationRoutes.Analytics.route
+                        BottomNavItem.INSIGHTS -> currentRoute == NavigationRoutes.SmartInsights.route
+                        BottomNavItem.HOME -> isHomeRoute
+                        BottomNavItem.PROFILE -> currentRoute == NavigationRoutes.Profile.route
+                        BottomNavItem.SETTINGS -> currentRoute == NavigationRoutes.Settings.route
+                    }
+                    val testTag = when (item) {
+                        BottomNavItem.ANALYTICS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_ANALYTICS
+                        BottomNavItem.INSIGHTS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_INSIGHTS
+                        BottomNavItem.HOME -> com.devil.phoenixproject.presentation.util.TestTags.NAV_HOME
+                        BottomNavItem.PROFILE -> com.devil.phoenixproject.presentation.util.TestTags.NAV_PROFILE
+                        BottomNavItem.SETTINGS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_SETTINGS
+                    }
+                    val onClick = when (item) {
+                        BottomNavItem.ANALYTICS -> onAnalyticsClick
+                        BottomNavItem.INSIGHTS -> onInsightsClick
+                        BottomNavItem.HOME -> onHomeClick
+                        BottomNavItem.PROFILE -> onProfileClick
+                        BottomNavItem.SETTINGS -> onSettingsClick
+                    }
+                    val itemLongClick = when (item) {
+                        BottomNavItem.PROFILE -> onProfileLongClick
+                        BottomNavItem.ANALYTICS,
+                        BottomNavItem.INSIGHTS,
+                        BottomNavItem.HOME,
+                        BottomNavItem.SETTINGS,
+                        -> null
+                    }
+                    PhoenixBottomNavigationItem(
+                        icon = icon,
+                        label = label,
+                        contentDescription = contentDescription,
+                        selected = selected,
+                        testTag = testTag,
+                        onClick = onClick,
+                        modifier = Modifier.weight(1f),
+                        onLongClick = itemLongClick,
+                        longClickLabel = openProfileSwitcherDescription.takeIf {
+                            item == BottomNavItem.PROFILE
+                        },
+                        badgeColor = profileBadgeColor.takeIf { item == BottomNavItem.PROFILE },
+                        badgeBorderColor = containerColor,
+                    )
                 }
-                val label = when (item) {
-                    BottomNavItem.ANALYTICS -> analyticsLabel
-                    BottomNavItem.INSIGHTS -> insightsContentDescription
-                    BottomNavItem.HOME -> homeContentDescription
-                    BottomNavItem.PROFILE -> profileContentDescription
-                    BottomNavItem.SETTINGS -> settingsContentDescription
-                }
-                val contentDescription = when (item) {
-                    BottomNavItem.ANALYTICS -> analyticsContentDescription
-                    BottomNavItem.INSIGHTS -> insightsContentDescription
-                    BottomNavItem.HOME -> homeContentDescription
-                    BottomNavItem.PROFILE -> profileContentDescription
-                    BottomNavItem.SETTINGS -> settingsContentDescription
-                }
-                val selected = when (item) {
-                    BottomNavItem.ANALYTICS -> currentRoute == NavigationRoutes.Analytics.route
-                    BottomNavItem.INSIGHTS -> currentRoute == NavigationRoutes.SmartInsights.route
-                    BottomNavItem.HOME -> isHomeRoute
-                    BottomNavItem.PROFILE -> currentRoute == NavigationRoutes.Profile.route
-                    BottomNavItem.SETTINGS -> currentRoute == NavigationRoutes.Settings.route
-                }
-                val testTag = when (item) {
-                    BottomNavItem.ANALYTICS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_ANALYTICS
-                    BottomNavItem.INSIGHTS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_INSIGHTS
-                    BottomNavItem.HOME -> com.devil.phoenixproject.presentation.util.TestTags.NAV_HOME
-                    BottomNavItem.PROFILE -> com.devil.phoenixproject.presentation.util.TestTags.NAV_PROFILE
-                    BottomNavItem.SETTINGS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_SETTINGS
-                }
-                val onClick = when (item) {
-                    BottomNavItem.ANALYTICS -> onAnalyticsClick
-                    BottomNavItem.INSIGHTS -> onInsightsClick
-                    BottomNavItem.HOME -> onHomeClick
-                    BottomNavItem.PROFILE -> onProfileClick
-                    BottomNavItem.SETTINGS -> onSettingsClick
-                }
-                val itemLongClick = when (item) {
-                    BottomNavItem.PROFILE -> onProfileLongClick
-                    BottomNavItem.ANALYTICS,
-                    BottomNavItem.INSIGHTS,
-                    BottomNavItem.HOME,
-                    BottomNavItem.SETTINGS,
-                    -> null
-                }
-                PhoenixBottomNavigationItem(
-                    icon = icon,
-                    label = label,
-                    contentDescription = contentDescription,
-                    selected = selected,
-                    testTag = testTag,
-                    onClick = onClick,
-                    modifier = Modifier.weight(1f),
-                    onLongClick = itemLongClick,
-                    longClickLabel = openProfileSwitcherDescription.takeIf {
-                        item == BottomNavItem.PROFILE
-                    },
-                    badgeColor = profileBadgeColor.takeIf { item == BottomNavItem.PROFILE },
-                    badgeBorderColor = containerColor,
-                )
             }
         }
     }
@@ -960,7 +979,7 @@ private fun PhoenixBottomNavigationBar(
 @Composable
 private fun PhoenixBottomNavigationItem(
     icon: ImageVector,
-    label: String,
+    label: String?,
     contentDescription: String,
     selected: Boolean,
     testTag: String,
@@ -972,7 +991,7 @@ private fun PhoenixBottomNavigationItem(
     badgeBorderColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
     val selectedContainerColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     } else {
         Color.Transparent
     }
@@ -986,7 +1005,7 @@ private fun PhoenixBottomNavigationItem(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.large)
+            .clip(CircleShape)
             .background(selectedContainerColor)
             .combinedClickable(
                 role = Role.Tab,
@@ -1033,16 +1052,17 @@ private fun PhoenixBottomNavigationItem(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = iconColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (label != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = iconColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -1213,16 +1233,9 @@ internal fun TrainerChoiceDialog(
     }
 }
 
-/**
- * Connection status button with clear text labels and animated gradient when connecting.
- * States:
- * 1. Blue "Click to Connect" - disconnected/idle
- * 2. Animated blue-green gradient "Connecting..." - connecting/scanning
- * 3. Green "Connected" - connected
- * 4. Red "Reconnect" - error or connection lost
- */
+/** Trainer status stays visible even when screen actions leave room for an icon only. */
 @Composable
-private fun ConnectionStatusIndicator(
+internal fun ConnectionStatusIndicator(
     connectionState: ConnectionState,
     compact: Boolean,
     onToggleConnection: () -> Unit,
@@ -1231,41 +1244,11 @@ private fun ConnectionStatusIndicator(
     val isConnecting = connectionState is ConnectionState.Connecting ||
         connectionState is ConnectionState.Scanning
     val isError = connectionState is ConnectionState.Error
-    val reduceMotion = LocalPlatformAccessibilitySettings.current.reduceMotion
-    val fontScale = LocalDensity.current.fontScale
-
-    // Animated gradient offset for connecting state
-    val gradientOffset: Float
-    if (reduceMotion) {
-        gradientOffset = 0.25f
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "connecting")
-        val animatedOffset by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "gradientOffset",
-        )
-        gradientOffset = animatedOffset
-    }
-
-    val buttonText = if (compact) {
-        when {
-            isConnected -> stringResource(Res.string.hrm_status_connected)
-            isConnecting -> stringResource(Res.string.main_connect_connecting)
-            isError -> stringResource(Res.string.action_retry)
-            else -> stringResource(Res.string.main_connect_action)
-        }
-    } else {
-        when {
-            isConnected -> stringResource(Res.string.hrm_status_connected)
-            isConnecting -> stringResource(Res.string.connecting)
-            isError -> stringResource(Res.string.reconnect)
-            else -> stringResource(Res.string.main_connect_full_click)
-        }
+    val buttonText = when {
+        isConnected -> stringResource(Res.string.hrm_status_connected)
+        isConnecting -> stringResource(if (compact) Res.string.main_connect_connecting else Res.string.connecting)
+        isError -> stringResource(Res.string.action_retry)
+        else -> stringResource(Res.string.main_connect_action)
     }
 
     val contentDescription = when {
@@ -1275,78 +1258,50 @@ private fun ConnectionStatusIndicator(
         else -> stringResource(Res.string.main_cd_tap_connect)
     }
 
-    // High-contrast WCAG AA connection pill fills and inks
-    val blueFill = Color(0xFF1D4ED8)
-    val connectingGreenStop = Color(0xFF15803D)
-    val redFill = Color(0xFFB91C1C)
-    val connectedFill = AccessibilityTheme.colors.success
-    val connectedInk = AccessibilityTheme.colors.onSuccess
-    val textColor = if (isConnected) connectedInk else Color.White
-
-    // Touch target wrapper: minimumInteractiveComponentSize ensures >=48x48dp interactive area
-    // (transparent — no visual background here)
-    val widthCapModifier = if (fontScale > 1.0f) {
-        Modifier
-    } else {
-        Modifier.widthIn(max = if (compact) 124.dp else 180.dp)
+    val icon = when {
+        isConnected -> Icons.Default.BluetoothConnected
+        isConnecting -> Icons.Default.BluetoothSearching
+        isError -> Icons.Default.BluetoothDisabled
+        else -> Icons.Default.Bluetooth
     }
-
+    val tint = when {
+        isConnected -> AccessibilityTheme.colors.success
+        isError -> AccessibilityTheme.colors.error
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val clickLabel = when {
+        isConnected -> stringResource(Res.string.disconnect)
+        isError -> stringResource(Res.string.reconnect)
+        !isConnected && !isConnecting -> stringResource(Res.string.main_connect_full_click)
+        else -> buttonText
+    }
     Box(
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .then(widthCapModifier)
-            .padding(end = 8.dp)
-            .clickable(
-                onClick = onToggleConnection,
-                role = Role.Button,
-            )
+            .padding(end = Spacing.small)
+            .heightIn(min = Spacing.huge)
+            .widthIn(min = Spacing.huge)
+            .clip(CircleShape)
+            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onToggleConnection)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        // Visual pill: restored to pre-Phase-1 32dp height.
-        // shapes.medium = 20dp radius; with height=32dp the radius exceeds height/2 (16dp),
-        // so path corners are clamped to 16dp -> proper stadium/pill shape. Keep shapes.medium.
-        Box(
+        Row(
             modifier = Modifier
-                .heightIn(min = 32.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .then(
-                    if (isConnecting) {
-                        // Animated gradient background for connecting state
-                        Modifier.background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    blueFill,
-                                    connectingGreenStop,
-                                    blueFill,
-                                    connectingGreenStop,
-                                    blueFill,
-                                ),
-                                startX = -200f + (gradientOffset * 600f),
-                                endX = 200f + (gradientOffset * 600f),
-                            ),
-                        )
-                    } else {
-                        // Static background for other states
-                        Modifier.background(
-                            color = when {
-                                isConnected -> connectedFill
-                                isError -> redFill
-                                else -> blueFill
-                            },
-                        )
-                    },
-                )
-                .padding(horizontal = if (compact) 8.dp else 10.dp),
-            contentAlignment = Alignment.Center,
+                .phoenixGlass(CircleShape)
+                .clearAndSetSemantics { }
+                .padding(horizontal = if (compact) Spacing.small else Spacing.medium, vertical = Spacing.small),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = buttonText,
-                style = MaterialTheme.typography.labelSmall,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint)
+            if (!compact) {
+                Text(
+                    text = buttonText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tint,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

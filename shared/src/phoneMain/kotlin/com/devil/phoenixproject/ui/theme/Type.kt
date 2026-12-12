@@ -34,22 +34,22 @@ val Typography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
-        fontSize = 36.sp, // Expressive: Increased from 32sp
-        lineHeight = 44.sp, // Expressive: Increased from 40sp
+        fontSize = 34.sp,
+        lineHeight = 41.sp,
         letterSpacing = 0.sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
-        fontSize = 32.sp, // Expressive: Increased from 28sp
-        lineHeight = 40.sp, // Expressive: Increased from 36sp
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         letterSpacing = 0.sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
-        fontSize = 28.sp, // Expressive: Increased from 24sp
-        lineHeight = 36.sp, // Expressive: Increased from 32sp
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
         letterSpacing = 0.sp,
     ),
 
@@ -57,16 +57,16 @@ val Typography = Typography(
     titleLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
-        fontSize = 24.sp, // Expressive: Increased from 22sp
-        lineHeight = 32.sp, // Expressive: Increased from 28sp
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
         letterSpacing = 0.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 0.15.sp,
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
+        letterSpacing = 0.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.Default,
@@ -80,23 +80,23 @@ val Typography = Typography(
     bodyLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp,
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
+        letterSpacing = 0.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.25.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.sp,
     ),
 
     // Label styles (buttons, tabs, form labels)

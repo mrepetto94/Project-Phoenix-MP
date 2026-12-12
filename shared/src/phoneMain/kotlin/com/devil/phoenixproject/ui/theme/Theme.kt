@@ -9,13 +9,13 @@ import androidx.compose.ui.graphics.Color
 
 
 private val DarkColorScheme = darkColorScheme(
-    // Primary (Orange)
+    // Primary (Action blue)
     primary = Primary80,
     onPrimary = Primary20,
     primaryContainer = PrimaryContainerDark,
     onPrimaryContainer = OnPrimaryContainerDark,
 
-    // Secondary (Gold)
+    // Secondary (Neutral)
     secondary = Secondary80,
     onSecondary = Secondary20,
     secondaryContainer = SecondaryContainerDark,
@@ -28,7 +28,7 @@ private val DarkColorScheme = darkColorScheme(
     onTertiaryContainer = Color.White,
 
     // Backgrounds & Surfaces (Slate scale)
-    background = SurfaceContainerDark,
+    background = Slate950,
     onBackground = OnSurfaceDark,
 
     surface = SurfaceContainerDark,
@@ -47,7 +47,7 @@ private val DarkColorScheme = darkColorScheme(
 
     // Status
     error = SignalError,
-    onError = Color.White,
+    onError = Color(0xFF4B0010),
     errorContainer = ErrorContainerDark,
     onErrorContainer = OnErrorContainerDark,
 
@@ -56,14 +56,14 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    // Primary (Orange)
-    primary = PhoenixOrangeLight,
+    // Primary (Action blue)
+    primary = ActionBlueLight,
     onPrimary = Color.White,
     primaryContainer = PrimaryContainerLight,
     onPrimaryContainer = OnPrimaryContainerLight,
 
-    // Secondary (Gold)
-    secondary = EmberYellowLight,
+    // Secondary (Neutral)
+    secondary = SecondaryLight,
     onSecondary = Color.White,
     secondaryContainer = SecondaryContainerLight,
     onSecondaryContainer = Secondary20,
@@ -75,7 +75,7 @@ private val LightColorScheme = lightColorScheme(
     onTertiaryContainer = AshBlueLight,
 
     // Backgrounds & Surfaces
-    background = SurfaceContainerLight,
+    background = SurfaceContainerLowestLight,
     onBackground = Slate900,
 
     surface = Color.White,
