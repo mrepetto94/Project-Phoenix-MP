@@ -123,6 +123,16 @@
     <string name="settings_version">Version: %1$s</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_help">Help improve translations</string>
+    <string name="p1_choose_trainer">Choose your trainer</string>
+    <string name="p1_other_trainer">Other trainer</string>
+    <string name="p1_free">Free training</string>
+    <string name="p1_mark_set">Mark set done</string>
+    <string name="p1_needs_load">Select a supported load for this set.</string>
+    <string name="p1_setup_only">Setup only. Starting is available in Standard.</string>
+    <string name="p1_trial">Start · 10 s max</string>
+    <string name="p1_local">Manual sets. Progress lasts until you close this panel.</string>
+    <string name="p1_running">Resistance active</string>
+    <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">P1 Max Control Test</string>
     <string name="p1_control_description">Connect to the P1 Max to test settings and a short Standard set.</string>
     <string name="p1_control_chain">Chain</string>

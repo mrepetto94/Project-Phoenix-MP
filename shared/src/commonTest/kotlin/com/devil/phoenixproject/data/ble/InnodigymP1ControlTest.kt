@@ -3,11 +3,16 @@ package com.devil.phoenixproject.data.ble
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertEquals
 
 class InnodigymP1ControlTest {
     @Test
     fun standardLoadMatchesAllCapturedFramesIncludingEscapedChecksum() {
         val frames = listOf(
+            20 to "f50a0005060014364bfa",
+            30 to "f50a000506001eaf2bfa",
+            40 to "f50a00050600282f4efa",
+            50 to "f50a00050600321b12fa",
             60 to "f50a000506003c1d8ffa",
             70 to "f50a0005060046c758fa",
             80 to "f50a00050600501d44fa",
@@ -17,6 +22,21 @@ class InnodigymP1ControlTest {
         for ((load, wire) in frames) {
             assertContentEquals(wire.hexToByteArray(), InnodigymP1Control.configure(InnodigymP1Mode.Standard, load))
         }
+    }
+
+    @Test
+    fun supportedKgMatchCapturedWholeKilogramsPerCable() {
+        for ((mode, range) in listOf(
+            InnodigymP1Mode.Standard to 2..10,
+            InnodigymP1Mode.Eccentric to 10..10,
+            InnodigymP1Mode.Chain to 15..15,
+            InnodigymP1Mode.Speed to 20..20,
+        )) {
+            assertEquals(range, mode.allowedKg)
+            assertEquals(range.toList(), (0..75).filter(mode::supportsKg))
+            assertEquals(range.map { it * 10 }, mode.observedLoads)
+        }
+        assertFailsWith<IllegalArgumentException> { InnodigymP1Control.configure(InnodigymP1Mode.Standard, 25) }
     }
 
     @Test

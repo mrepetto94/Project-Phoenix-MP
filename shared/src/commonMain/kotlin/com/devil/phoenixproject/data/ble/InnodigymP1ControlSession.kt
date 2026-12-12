@@ -1,24 +1,29 @@
 package com.devil.phoenixproject.data.ble
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 internal sealed interface InnodigymP1Action {
     data class Configure(val mode: InnodigymP1Mode, val rawLoad: Int) : InnodigymP1Action
     data object Start : InnodigymP1Action
+    data class StartAt(val expectedRawLoad: Int) : InnodigymP1Action
     data object Stop : InnodigymP1Action
 }
 
 internal data class InnodigymP1ControlState(
     val telemetry: InnodigymP1Parser.WorkoutTelemetry,
     val mayBeRunning: Boolean,
+    val processed: InnodigymP1Action? = null,
 ) {
     val canConfigure: Boolean
-        get() = !mayBeRunning && telemetry.isAtRest()
+        get() = !mayBeRunning && telemetry.isAtRest() && telemetry.modeRaw == telemetry.secondModeRaw
 
     val canStart: Boolean
         get() = canConfigure && telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
@@ -39,8 +44,8 @@ internal suspend fun runInnodigymP1Control(
 ) {
     var telemetry = initial
     var mayBeRunning = false
-    var deadline = TimeSource.Monotonic.markNow()
-    fun publish() = onState(InnodigymP1ControlState(telemetry, mayBeRunning))
+    fun publish(processed: InnodigymP1Action? = null) =
+        onState(InnodigymP1ControlState(telemetry, mayBeRunning, processed))
 
     suspend fun awaitTelemetry(matches: (InnodigymP1Parser.WorkoutTelemetry) -> Boolean) {
         checkNotNull(withTimeoutOrNull(2_500) {
@@ -57,38 +62,85 @@ internal suspend fun runInnodigymP1Control(
         mayBeRunning = false
     }
 
+    // Only Stop is meaningful during a set. Any other queued intent, including
+    // channel closure, interrupts the set rather than being replayed afterwards.
+    suspend fun readUnlessInterrupted(): InnodigymP1Parser.WorkoutTelemetry? = coroutineScope {
+        val reading = async(start = CoroutineStart.UNDISPATCHED) { readTelemetry() }
+        try {
+            select {
+                actions.onReceiveCatching { null }
+                reading.onAwait { it }
+            }
+        } finally {
+            reading.cancel()
+        }
+    }
+
+    suspend fun runStandard(expectedRawLoad: Int) {
+        if (!InnodigymP1ControlState(telemetry, mayBeRunning).canStart ||
+            telemetry.loadFieldsRaw[0] != expectedRawLoad
+        ) return
+
+        // Arm cleanup before writing because a write may reach the device even if it throws.
+        mayBeRunning = true
+        publish()
+        withTimeoutOrNull(10.seconds) {
+            send(InnodigymP1Control.start())
+            val started = withTimeoutOrNull(2_500) confirmation@{
+                do {
+                    telemetry = readUnlessInterrupted() ?: return@confirmation false
+                } while (telemetry.phaseOneRaw != 4 || telemetry.phaseTwoRaw != 4)
+                true
+            }
+            checkNotNull(started) { "P1 Max did not confirm start" }
+            if (!started) return@withTimeoutOrNull
+            while (!telemetry.isAtRest()) {
+                check(telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
+                    telemetry.secondModeRaw == telemetry.modeRaw &&
+                    telemetry.loadFieldsRaw.take(2) == listOf(expectedRawLoad, expectedRawLoad)
+                ) { "P1 Max configuration changed during the set" }
+                publish()
+                if (withTimeoutOrNull(300) { actions.receiveCatching() } != null) break
+                telemetry = readUnlessInterrupted() ?: break
+            }
+        }
+        stop()
+    }
+
     publish()
     try {
         while (true) {
             val next = withTimeoutOrNull(300) { actions.receiveCatching() }
             if (next?.isClosed == true) break
             val action = next?.getOrNull()
-            if (mayBeRunning && deadline.hasPassedNow()) stop()
 
             when (action) {
                 is InnodigymP1Action.Configure -> {
                     if (InnodigymP1ControlState(telemetry, mayBeRunning).canConfigure) {
                         send(InnodigymP1Control.configure(action.mode, action.rawLoad))
                         awaitTelemetry {
-                            it.modeRaw == action.mode.code && it.loadFieldsRaw.take(2) == listOf(action.rawLoad, action.rawLoad) &&
+                            it.modeRaw == action.mode.code && it.secondModeRaw == action.mode.code &&
+                                it.loadFieldsRaw.take(2) == listOf(action.rawLoad, action.rawLoad) &&
                                 it.isAtRest()
                         }
                     }
                 }
-                InnodigymP1Action.Start -> {
-                    if (InnodigymP1ControlState(telemetry, mayBeRunning).canStart) {
-                        // Arm cleanup before writing because a write may reach the device even if it throws.
-                        mayBeRunning = true
-                        deadline = TimeSource.Monotonic.markNow() + 10.seconds
-                        publish()
-                        send(InnodigymP1Control.start())
-                        awaitTelemetry { it.phaseOneRaw == 4 && it.phaseTwoRaw == 4 }
+                InnodigymP1Action.Start -> runStandard(telemetry.loadFieldsRaw[0])
+                is InnodigymP1Action.StartAt -> {
+                    if (InnodigymP1ControlState(telemetry, mayBeRunning).canStart &&
+                        telemetry.loadFieldsRaw[0] == action.expectedRawLoad
+                    ) {
+                        val fresh = readUnlessInterrupted()
+                        if (fresh != null) {
+                            telemetry = fresh
+                            runStandard(action.expectedRawLoad)
+                        }
                     }
                 }
                 InnodigymP1Action.Stop -> stop()
                 null -> telemetry = readTelemetry()
             }
-            publish()
+            publish(action)
         }
     } finally {
         if (mayBeRunning) {

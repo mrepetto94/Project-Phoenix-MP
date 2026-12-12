@@ -270,13 +270,40 @@ fun RoutineOverviewScreen(navController: NavController, viewModel: MainViewModel
         )
     }
 
+    var choosingTrainer by remember(routine.id) { mutableStateOf(false) }
+    var showingP1 by remember(routine.id) { mutableStateOf(false) }
+    if (choosingTrainer) {
+        TrainerChoiceDialog(
+            onP1Max = {
+                choosingTrainer = false
+                showingP1 = true
+            },
+            onOtherTrainer = {
+                choosingTrainer = false
+                startCurrentExercise()
+            },
+            onDismiss = { choosingTrainer = false },
+        )
+    }
+    if (showingP1) {
+        InnodigymP1WorkoutDialog(viewModel, onDismiss = { showingP1 = false }, initialRoutine = routine)
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
         bottomBar = {
             RoutineOverviewActionBar(
                 sizing = overviewSizing,
                 onStopRoutine = { showStopConfirmation = true },
-                onStartExercise = { startCurrentExercise() },
+                onStartExercise = {
+                    if (partnerState == null &&
+                        (connectionState is ConnectionState.Disconnected || connectionState is ConnectionState.Error)
+                    ) {
+                        choosingTrainer = true
+                    } else {
+                        startCurrentExercise()
+                    }
+                },
             )
         },
     ) { padding ->

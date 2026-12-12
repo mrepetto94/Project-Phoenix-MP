@@ -134,6 +134,16 @@
     <string name="settings_version">Version: %1$s</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_language_help">Hilf, Übersetzungen zu verbessern</string>
+    <string name="p1_choose_trainer">Trainingsgerät auswählen</string>
+    <string name="p1_other_trainer">Anderes Gerät</string>
+    <string name="p1_free">Freies Training</string>
+    <string name="p1_mark_set">Satz abhaken</string>
+    <string name="p1_needs_load">Zulässige Last für diesen Satz wählen.</string>
+    <string name="p1_setup_only">Nur Einrichtung. Start nur im Standardmodus.</string>
+    <string name="p1_trial">Start · max. 10 s</string>
+    <string name="p1_local">Manuelle Sätze. Fortschritt bis zum Schließen verfügbar.</string>
+    <string name="p1_running">Widerstand aktiv</string>
+    <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">P1 Max Steuerungstest</string>
     <string name="p1_control_description">Verbinde die P1 Max, um Einstellungen und einen kurzen Standardsatz zu testen.</string>
     <string name="p1_control_chain">Kette</string>

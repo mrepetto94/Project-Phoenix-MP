@@ -124,6 +124,16 @@
     <string name="settings_version">Versión: %1$s</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_help">Ayuda a mejorar las traducciones</string>
+    <string name="p1_choose_trainer">Elige la máquina</string>
+    <string name="p1_other_trainer">Otra máquina</string>
+    <string name="p1_free">Entrenamiento libre</string>
+    <string name="p1_mark_set">Marcar serie completada</string>
+    <string name="p1_needs_load">Elige una carga válida para esta serie.</string>
+    <string name="p1_setup_only">Solo configuración. Inicio disponible en Estándar.</string>
+    <string name="p1_trial">Iniciar · máx. 10 s</string>
+    <string name="p1_local">Series manuales. El progreso se mantiene hasta cerrar el panel.</string>
+    <string name="p1_running">Resistencia activa</string>
+    <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">Prueba de control de P1 Max</string>
     <string name="p1_control_description">Conecta la P1 Max para probar los ajustes y una serie estándar corta.</string>
     <string name="p1_control_chain">Cadena</string>

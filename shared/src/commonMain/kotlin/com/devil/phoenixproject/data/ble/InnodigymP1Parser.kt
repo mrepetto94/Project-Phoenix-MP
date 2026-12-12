@@ -36,7 +36,7 @@ internal object InnodigymP1Parser {
     /**
      * Fields in wire order. The candidate repetition fields are interpreted as
      * big-endian words. Their byte order, channel mapping, and reset behavior still
-     * need confirmation during a set, along with the load scaling.
+     * need confirmation during a set. The two configured loads are tenths of a kg.
      */
     data class WorkoutTelemetry(
         val modeRaw: Int,
@@ -44,6 +44,7 @@ internal object InnodigymP1Parser {
         val repetitionFieldsRaw: List<Int>,
         val phaseOneRaw: Int,
         val phaseTwoRaw: Int,
+        val secondModeRaw: Int = modeRaw,
     )
 
     /**
@@ -106,12 +107,19 @@ internal object InnodigymP1Parser {
         return frame.copyOfRange(5, frame.size - TRAILER_SIZE)
     }
 
+    fun isStopAcknowledgment(wire: ByteArray): Boolean {
+        val frame = decodeFrame(wire) ?: return false
+        return frame.size == 10 && frame.u8(3) == 0xD0 && frame.u8(4) == 0x05 &&
+            frame.u8(5) == 0x02 && frame.u8(6) == 0x00
+    }
+
     fun decodeWorkoutTelemetry(wire: ByteArray): WorkoutTelemetry? {
         val frame = decodeFrame(wire) ?: return null
         if (frame.size != 40 || frame.u8(3) != EQUIPMENT_DATA || frame.u8(4) != TELEMETRY) return null
 
         return WorkoutTelemetry(
             modeRaw = frame.u8(7),
+            secondModeRaw = frame.u8(8),
             loadFieldsRaw = listOf(frame.u16BE(11), frame.u16BE(13), frame.u16BE(15), frame.u16BE(17)),
             repetitionFieldsRaw = listOf(frame.u16BE(19), frame.u16BE(21)),
             phaseOneRaw = frame.u8(5),

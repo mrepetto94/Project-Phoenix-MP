@@ -153,7 +153,7 @@ private fun InnodigymP1ControlDialog(title: String, onDismiss: () -> Unit) {
         )
         PhoenixButton(
             stringResource(Res.string.cd_start_workout),
-            { send(InnodigymP1Action.Start) },
+            { send(InnodigymP1Action.StartAt(load)) },
             Modifier.fillMaxWidth(),
             style = PhoenixButtonStyle.Primary,
             enabled = machine?.canStart == true && !pending && status?.modeRaw == mode.code &&

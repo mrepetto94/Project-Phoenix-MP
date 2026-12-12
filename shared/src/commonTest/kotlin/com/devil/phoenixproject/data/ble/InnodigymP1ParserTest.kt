@@ -48,10 +48,19 @@ class InnodigymP1ParserTest {
         val telemetry = assertNotNull(InnodigymP1Parser.decodeWorkoutTelemetry(hex(workoutTelemetry)))
 
         assertEquals(6, telemetry.modeRaw)
+        assertEquals(6, telemetry.secondModeRaw)
         assertEquals(2, telemetry.phaseOneRaw)
         assertEquals(2, telemetry.phaseTwoRaw)
         assertEquals(listOf(0x0050, 0x0050, 0x0031, 0x0031), telemetry.loadFieldsRaw)
         assertEquals(listOf(0x0083, 0x0085), telemetry.repetitionFieldsRaw)
+    }
+
+    @Test
+    fun `stop acknowledgment must match the captured operation and success code`() {
+        assertEquals(true, InnodigymP1Parser.isStopAcknowledgment("f50a00d00502008f69fa".hexToByteArray()))
+        assertEquals(false, InnodigymP1Parser.isStopAcknowledgment("f50a00d00504006f90fa".hexToByteArray()))
+        assertEquals(false, InnodigymP1Parser.isStopAcknowledgment(hex(workoutTelemetry)))
+        assertEquals(false, InnodigymP1Parser.isStopAcknowledgment("f50a00d00502008f68fa".hexToByteArray()))
     }
 
     @Test

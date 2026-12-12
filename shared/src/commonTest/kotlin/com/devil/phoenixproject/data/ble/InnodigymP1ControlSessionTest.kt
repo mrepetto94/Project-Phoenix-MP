@@ -2,6 +2,9 @@ package com.devil.phoenixproject.data.ble
 
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +13,93 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InnodigymP1ControlSessionTest {
+    @Test
+    fun queuedStopCancelsStartBeforeTheWrite() = runTest {
+        val writes = mutableListOf<String>()
+        runInnodigymP1Control(
+            sample(),
+            actions(InnodigymP1Action.StartAt(100), InnodigymP1Action.Stop),
+            { writes.add(it.toHexString()) },
+            { sample() },
+            {},
+        )
+        assertFalse(InnodigymP1Control.start().toHexString() in writes)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun deadlineInterruptsAnUnresponsivePollAndSendsStop() = runTest {
+        val commands = Channel<InnodigymP1Action>(1)
+        commands.send(InnodigymP1Action.StartAt(100))
+        val writes = mutableListOf<Pair<Long, String>>()
+        var confirmed = false
+        runInnodigymP1Control(
+            sample(),
+            commands,
+            {
+                writes.add(testScheduler.currentTime to it.toHexString())
+                if (it.contentEquals(InnodigymP1Control.stop())) commands.close()
+            },
+            {
+                when {
+                    writes.size != 1 -> sample()
+                    confirmed -> awaitCancellation()
+                    else -> {
+                        confirmed = true
+                        sample(actual = 100)
+                    }
+                }
+            },
+            {},
+        )
+        assertEquals(listOf(0L to "f50800050499c2fa", 10_000L to "f508000502eee2fa"), writes)
+    }
+
+    @Test
+    fun mismatchedModeBytesDoNotArmStart() {
+        val telemetry = sample().copy(secondModeRaw = InnodigymP1Mode.Chain.code)
+        assertFalse(InnodigymP1ControlState(telemetry, false).canStart)
+    }
+
+    @Test
+    fun startAtRequiresTheSameExpectedLoadOnAFreshRead() = runTest {
+        val writes = mutableListOf<String>()
+        val commands = Channel<InnodigymP1Action>(1)
+        commands.send(InnodigymP1Action.StartAt(100))
+        runInnodigymP1Control(
+            sample(),
+            commands,
+            { writes.add(it.toHexString()) },
+            { sample(load = 20) },
+            { if (it.telemetry.loadFieldsRaw[0] == 20) commands.close() },
+        )
+        assertTrue(writes.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun stopInterruptsWaitingForStartConfirmation() = runTest {
+        val commands = Channel<InnodigymP1Action>(Channel.UNLIMITED)
+        commands.send(InnodigymP1Action.StartAt(20))
+        val writes = mutableListOf<String>()
+        launch {
+            delay(100)
+            commands.send(InnodigymP1Action.Stop)
+            commands.close()
+        }
+        runInnodigymP1Control(
+            sample(load = 20),
+            commands,
+            { writes.add(it.toHexString()) },
+            {
+                if (writes.size == 1) awaitCancellation()
+                sample(load = 20)
+            },
+            {},
+        )
+        assertEquals(listOf("f50800050499c2fa", "f508000502eee2fa"), writes)
+        assertEquals(100L, testScheduler.currentTime)
+    }
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun nextWriteWaitsForTheCapturedCommandInterval() = runTest {

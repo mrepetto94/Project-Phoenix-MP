@@ -107,6 +107,9 @@ import com.devil.phoenixproject.presentation.components.ConnectionErrorDialog
 import com.devil.phoenixproject.presentation.components.ConnectionLostDialog
 import com.devil.phoenixproject.presentation.components.HapticFeedbackEffect
 import com.devil.phoenixproject.presentation.components.LocalTopBarActions
+import com.devil.phoenixproject.presentation.components.PhoenixButton
+import com.devil.phoenixproject.presentation.components.PhoenixModalDialogFrame
+import com.devil.phoenixproject.presentation.components.PhoenixNavRow
 import com.devil.phoenixproject.presentation.components.ProfileAddDialog
 import com.devil.phoenixproject.presentation.components.ProfileColors
 import com.devil.phoenixproject.presentation.components.ProfileRecoveryDialog
@@ -137,6 +140,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import projectphoenix.shared.generated.resources.Res
+import projectphoenix.shared.generated.resources.action_cancel
 import projectphoenix.shared.generated.resources.action_retry
 import projectphoenix.shared.generated.resources.cd_analytics
 import projectphoenix.shared.generated.resources.cd_back
@@ -203,6 +207,9 @@ import projectphoenix.shared.generated.resources.nav_single_exercise
 import projectphoenix.shared.generated.resources.nav_strength_assessment
 import projectphoenix.shared.generated.resources.nav_training_cycle
 import projectphoenix.shared.generated.resources.nav_workout
+import projectphoenix.shared.generated.resources.p1_choose_trainer
+import projectphoenix.shared.generated.resources.p1_other_trainer
+import projectphoenix.shared.generated.resources.p1_trainer_name
 import projectphoenix.shared.generated.resources.phoenix_portal
 import projectphoenix.shared.generated.resources.profile_create_failed
 import projectphoenix.shared.generated.resources.profile_recovery_retry_failed
@@ -373,12 +380,21 @@ fun EnhancedMainScreen(
         }
     }
 
+    // The P1 uses a separate BLE session. A regular scan, workout or recovery takes priority.
+    val canChooseTrainer = (connectionState is ConnectionState.Disconnected || connectionState is ConnectionState.Error) &&
+        workoutState is WorkoutState.Idle && !machineSafetyRecoveryInProgress && !connectionLostDuringWorkout &&
+        machineSafetyUiState !is MachineSafetyUiState.Visible && !switchingInFlight && readyProfileId != null
+    var trainerDialog by remember(currentRoute, readyProfileId, canChooseTrainer) {
+        mutableStateOf<TrainerDialog?>(null)
+    }
+
     // Issue #348: Session-scoped wake lock — keeps screen on across ALL workout screens
     // (ActiveWorkout, SetReady, rest timers) instead of just ActiveWorkoutScreen.
     // Just Lift also keeps the screen awake on its ready/setup screen because
     // it is armed for handle-based auto-start before workoutState becomes Active.
     val isInWorkoutSession by viewModel.isInWorkoutSession.collectAsState(initial = false)
-    val shouldKeepScreenOn = shouldKeepScreenOnForRoute(currentRoute, isInWorkoutSession)
+    val shouldKeepScreenOn = trainerDialog == TrainerDialog.P1_MAX ||
+        shouldKeepScreenOnForRoute(currentRoute, isInWorkoutSession)
     DisposableEffect(shouldKeepScreenOn) {
         setKeepScreenOn(shouldKeepScreenOn)
         onDispose {
@@ -595,13 +611,11 @@ fun EnhancedMainScreen(
                                     connectionState = connectionState,
                                     compact = useCompactTopBar || screenActions != null,
                                     onToggleConnection = {
-                                        if (connectionState is ConnectionState.Connected) {
-                                            viewModel.disconnect()
-                                        } else {
-                                            viewModel.ensureConnection(
-                                                onConnected = {},
-                                                onFailed = {},
-                                            )
+                                        when {
+                                            machineSafetyRecoveryInProgress -> Unit
+                                            connectionState is ConnectionState.Connected -> viewModel.disconnect()
+                                            canChooseTrainer -> trainerDialog = TrainerDialog.CHOOSE
+                                            else -> viewModel.ensureConnection(onConnected = {})
                                         }
                                     },
                                 )
@@ -704,6 +718,22 @@ fun EnhancedMainScreen(
                         modifier = contentModifier,
                     )
                 }
+            }
+
+            when (trainerDialog) {
+                TrainerDialog.CHOOSE -> TrainerChoiceDialog(
+                    onP1Max = { trainerDialog = TrainerDialog.P1_MAX },
+                    onOtherTrainer = {
+                        trainerDialog = null
+                        viewModel.ensureConnection(onConnected = {})
+                    },
+                    onDismiss = { trainerDialog = null },
+                )
+                TrainerDialog.P1_MAX -> InnodigymP1WorkoutDialog(
+                    viewModel = viewModel,
+                    onDismiss = { trainerDialog = null },
+                )
+                null -> Unit
             }
 
             // Show connection lost alert during workout (Issue #43)
@@ -1160,6 +1190,26 @@ private fun SyncStatusIcon(syncState: SyncState, isAuthenticated: Boolean, lastS
                     },
                 ),
         )
+    }
+}
+
+private enum class TrainerDialog { CHOOSE, P1_MAX }
+
+@Composable
+internal fun TrainerChoiceDialog(
+    onP1Max: () -> Unit,
+    onOtherTrainer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PhoenixModalDialogFrame(
+        title = stringResource(Res.string.p1_choose_trainer),
+        onDismiss = onDismiss,
+        actions = {
+            PhoenixButton(stringResource(Res.string.action_cancel), onDismiss, Modifier.weight(1f))
+        },
+    ) {
+        PhoenixNavRow(title = stringResource(Res.string.p1_trainer_name), onClick = onP1Max)
+        PhoenixNavRow(title = stringResource(Res.string.p1_other_trainer), onClick = onOtherTrainer)
     }
 }
 

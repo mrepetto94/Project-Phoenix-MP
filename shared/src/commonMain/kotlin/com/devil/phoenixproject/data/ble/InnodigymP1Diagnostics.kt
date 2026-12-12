@@ -33,7 +33,7 @@ internal sealed interface InnodigymP1DiagnosticResult {
     data object ReadFailed : InnodigymP1DiagnosticResult
 }
 
-/** One-shot diagnostics with its own peripheral and no workout repository state. */
+/** A single P1 Max peripheral shared exclusively between diagnostics and control. */
 @OptIn(ExperimentalUuidApi::class)
 internal class InnodigymP1Diagnostics(
     private val scanner: BleScannerCoordinator,
@@ -67,7 +67,17 @@ internal class InnodigymP1Diagnostics(
         }
         val pacedSend = paceInnodigymP1Writes(write = send)
         val snapshot = readInnodigymP1Snapshot(pacedSend, responses)
-        runInnodigymP1Control(snapshot.telemetry, actions, pacedSend, {
+        suspend fun sendControl(frame: ByteArray) {
+            pacedSend(frame)
+            if (frame.contentEquals(InnodigymP1Control.stop())) {
+                // A cancelled poll may still deliver its sample. Discard everything through
+                // the stop acknowledgment before asking for a fresh idle reading.
+                checkNotNull(withTimeoutOrNull(900) {
+                    responses.receiveDecoded { it.takeIf(InnodigymP1Parser::isStopAcknowledgment) }
+                }) { "P1 Max did not acknowledge stop" }
+            }
+        }
+        runInnodigymP1Control(snapshot.telemetry, actions, ::sendControl, {
             suspend fun poll(): InnodigymP1Parser.WorkoutTelemetry? {
                 pacedSend(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST)
                 return withTimeoutOrNull(900) {

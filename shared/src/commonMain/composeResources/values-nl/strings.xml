@@ -133,6 +133,16 @@
     <string name="settings_version">Versie: %1$s</string>
     <string name="settings_language">Taal</string>
     <string name="settings_language_help">Help vertalingen te verbeteren</string>
+    <string name="p1_choose_trainer">Kies je toestel</string>
+    <string name="p1_other_trainer">Ander toestel</string>
+    <string name="p1_free">Vrij trainen</string>
+    <string name="p1_mark_set">Set afvinken</string>
+    <string name="p1_needs_load">Kies een ondersteund gewicht voor deze set.</string>
+    <string name="p1_setup_only">Alleen instellen. Starten kan in Standaard.</string>
+    <string name="p1_trial">Start · max. 10 s</string>
+    <string name="p1_local">Handmatige sets. Voortgang blijft tot je dit venster sluit.</string>
+    <string name="p1_running">Weerstand actief</string>
+    <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">P1 Max-bedieningstest</string>
     <string name="p1_control_description">Verbind de P1 Max om instellingen en een korte standaardset te testen.</string>
     <string name="p1_control_chain">Ketting</string>
