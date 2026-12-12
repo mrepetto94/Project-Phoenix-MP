@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,7 +24,6 @@ jobs:
       - name: Select Xcode and configure Gradle
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
           cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
@@ -58,6 +57,7 @@ jobs:
             PRODUCT_BUNDLE_IDENTIFIER=com.devil.phoenixproject.p1diagnostics
           app="$RUNNER_TEMP/phoenix-derived/Build/Products/Debug-iphoneos/PhoenixApp.app"
           test -s "$app/PhoenixApp"
+          xcrun lipo -verify_arch arm64 "$app/PhoenixApp"
           test -d "$app/compose-resources/composeResources"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Phoenix P1 Test' "$app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.devil.phoenixproject.p1diagnostics
