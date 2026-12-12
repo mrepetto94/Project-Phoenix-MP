@@ -143,8 +143,6 @@
     <string name="p1_counters">Kabels · %1$d / %2$d herhalingen</string>
     <string name="p1_previous">Laatste set</string>
     <string name="p1_wait_reps">Wachten op laatste herhalingen…</string>
-    <string name="p1_long">Test van 15 s kiezen</string>
-    <string name="p1_short">Terug naar 10 s</string>
     <string name="p1_trial_long">Start · max. 15 s</string>
     <string name="p1_safety_long">Houd de fysieke stop binnen handbereik. De standaardtest duurt maximaal 15 seconden. Gebruik de fysieke stop als de verbinding wegvalt.</string>
     <string name="p1_trial">Start · max. 10 s</string>
@@ -1204,8 +1202,6 @@
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Recente activiteit</string>
-    <string name="home_cycle_day_named">%1$s in %2$s</string>
-    <string name="home_cycle_day_numbered">Dag %1$d in %2$s</string>
     <string name="home_cd_open_just_lift">Just Lift openen</string>
     <string name="home_no_routine_assigned">Geen routine toegewezen</string>
     <string name="home_no_recent_workouts">Nog geen recente trainingen.</string>
@@ -2396,4 +2392,8 @@
     <string name="power_loss_rom_untrusted">Niet beschikbaar, geen referentie</string>
     <string name="power_loss_rom_percent_of_reference">%1$d% van de referentie</string>
     <string name="power_loss_trigger_only_row">Werkpoging %1$d • triggerwaarneming, geen voltooide herhaling vastgelegd</string>
+    <string name="tab_stats">Analyse</string>
+    <string name="tab_insights">Tips</string>
+    <string name="tab_home">Start</string>
+    <string name="tab_settings">Opties</string>
 </resources>

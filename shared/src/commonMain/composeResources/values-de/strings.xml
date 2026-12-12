@@ -144,8 +144,6 @@
     <string name="p1_counters">Seile · %1$d / %2$d Wdh.</string>
     <string name="p1_previous">Letzter Satz</string>
     <string name="p1_wait_reps">Warte auf letzte Wiederholungen…</string>
-    <string name="p1_long">15 s testen</string>
-    <string name="p1_short">Zurück zu 10 s</string>
     <string name="p1_trial_long">Start · max. 15 s</string>
     <string name="p1_safety_long">Halte den physischen Stopp in Reichweite. Der Standardtest dauert bis zu 15 Sekunden. Verwende bei Verbindungsverlust den physischen Stopp.</string>
     <string name="p1_trial">Start · max. 10 s</string>
@@ -1210,8 +1208,6 @@ WIR GEWÄHRLEISTEN NICHT, DASS DIE FUNKTIONEN DER ANWENDUNG DEINEN ANFORDERUNGEN
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Letzte Aktivität</string>
-    <string name="home_cycle_day_named">%1$s in %2$s</string>
-    <string name="home_cycle_day_numbered">Tag %1$d in %2$s</string>
     <string name="home_cd_open_just_lift">Just Lift öffnen</string>
     <string name="home_no_routine_assigned">Keine Routine zugewiesen</string>
     <string name="home_no_recent_workouts">Noch keine kürzlichen Trainings.</string>
@@ -2403,4 +2399,8 @@ Erstelle zuerst eine Routine, um Trainingstage hinzuzufügen.</string>
     <string name="power_loss_rom_untrusted">Nicht verfügbar, keine Referenz</string>
     <string name="power_loss_rom_percent_of_reference">%1$d % der Referenz</string>
     <string name="power_loss_trigger_only_row">Arbeitsversuch %1$d • Auslöser-Beobachtung, keine abgeschlossene Wiederholung erfasst</string>
+    <string name="tab_stats">Analyse</string>
+    <string name="tab_insights">Tipps</string>
+    <string name="tab_home">Start</string>
+    <string name="tab_settings">Optionen</string>
 </resources>

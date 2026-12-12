@@ -134,8 +134,6 @@
     <string name="p1_counters">Câbles · %1$d / %2$d répétitions</string>
     <string name="p1_previous">Dernière série</string>
     <string name="p1_wait_reps">En attente des dernières répétitions…</string>
-    <string name="p1_long">Choisir le test de 15 s</string>
-    <string name="p1_short">Revenir à 10 s</string>
     <string name="p1_trial_long">Démarrer · 15 s max</string>
     <string name="p1_safety_long">Gardez l’arrêt physique à portée de main. Le test standard dure jusqu’à 15 secondes. Utilisez l’arrêt physique si la connexion est perdue.</string>
     <string name="p1_trial">Démarrer · 10 s max</string>
@@ -1184,8 +1182,6 @@
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Activité récente</string>
-    <string name="home_cycle_day_named">%1$s dans %2$s</string>
-    <string name="home_cycle_day_numbered">Jour %1$d dans %2$s</string>
     <string name="home_cd_open_just_lift">Ouvrir Just Lift</string>
     <string name="home_no_routine_assigned">Aucune routine assignée</string>
     <string name="home_no_recent_workouts">Aucun entraînement récent pour le moment.</string>
@@ -2377,4 +2373,8 @@
     <string name="power_loss_rom_untrusted">Indisponible, référence non établie</string>
     <string name="power_loss_rom_percent_of_reference">%1$d % de la référence</string>
     <string name="power_loss_trigger_only_row">Tentative de travail %1$d • observation déclencheuse, aucune répétition terminée enregistrée</string>
+    <string name="tab_stats">Stats</string>
+    <string name="tab_insights">Conseils</string>
+    <string name="tab_home">Accueil</string>
+    <string name="tab_settings">Réglages</string>
 </resources>

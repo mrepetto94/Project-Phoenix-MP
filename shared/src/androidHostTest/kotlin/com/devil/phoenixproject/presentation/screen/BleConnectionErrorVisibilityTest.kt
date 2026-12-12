@@ -183,6 +183,12 @@ class BleConnectionErrorVisibilityTest {
         rule.onNodeWithText("Phoenix (AA:02)").assertDoesNotExist()
     }
 
+    // Phoenix P1 Test routes the stock BLE flow through the trainer choice dialog.
+    private fun chooseOtherTrainer() {
+        rule.onNodeWithText("Innodigym P1 Max").assertIsDisplayed()
+        rule.onNodeWithText("Other trainer").performClick()
+    }
+
     @Test
     fun retryFromTopBarShowsFreshDiscoveryOutcomeThenConnects() {
         launchShell(NavigationRoutes.DailyRoutines.route)
@@ -192,6 +198,7 @@ class BleConnectionErrorVisibilityTest {
         for (outcome in listOf("No trainer found", "Devices seen, trainer not identified")) {
             fixture.fakeBleRepository.connectResult = Result.failure(IllegalStateException(outcome))
             connect.performClick()
+            chooseOtherTrainer()
             rule.waitUntil(timeoutMillis = 5_000) { fixture.viewModel.connectionError.value == outcome }
             // Kable ends a discovery timeout disconnected; the generic fake ends a
             // failed connect in Error. Supply the timeout's terminal radio state too.
@@ -203,6 +210,7 @@ class BleConnectionErrorVisibilityTest {
         }
         fixture.fakeBleRepository.connectResult = Result.success(Unit)
         connect.performClick()
+        chooseOtherTrainer()
         rule.waitUntil(timeoutMillis = 5_000) { fixture.viewModel.connectionState.value is ConnectionState.Connected }
         rule.onNodeWithText("Connection Failed").assertDoesNotExist()
         rule.onNodeWithText("Select your trainer").assertDoesNotExist()
@@ -214,6 +222,7 @@ class BleConnectionErrorVisibilityTest {
         launchShell(initialRoute = NavigationRoutes.DailyRoutines.route)
 
         rule.onNodeWithContentDescription("Tap to connect to machine").performClick()
+        chooseOtherTrainer()
         rule.waitUntil(timeoutMillis = 5_000) {
             fixture.viewModel.connectionError.value != null
         }
@@ -244,6 +253,7 @@ class BleConnectionErrorVisibilityTest {
 
         // Tap Start on RoutineOverviewScreen -> ensureConnection fails
         rule.onNodeWithTag(TestTags.ACTION_START_ROUTINE_EXERCISE).performClick()
+        chooseOtherTrainer()
         rule.waitUntil(timeoutMillis = 5_000) {
             fixture.viewModel.connectionError.value != null
         }
@@ -270,6 +280,7 @@ class BleConnectionErrorVisibilityTest {
 
         // Trigger ensureConnection failure while SetReadyScreen is active (e.g. via top bar or reconnect)
         rule.onNodeWithContentDescription("Tap to connect to machine").performClick()
+        chooseOtherTrainer()
         rule.waitUntil(timeoutMillis = 5_000) {
             fixture.viewModel.connectionError.value != null
         }

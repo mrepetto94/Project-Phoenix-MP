@@ -134,8 +134,6 @@
     <string name="p1_counters">Cables · %1$d / %2$d repeticiones</string>
     <string name="p1_previous">Última serie</string>
     <string name="p1_wait_reps">Esperando las últimas repeticiones…</string>
-    <string name="p1_long">Seleccionar prueba de 15 s</string>
-    <string name="p1_short">Volver a 10 s</string>
     <string name="p1_trial_long">Iniciar · máx. 15 s</string>
     <string name="p1_safety_long">Mantén el paro físico al alcance. La prueba estándar dura hasta 15 segundos. Usa el paro físico si se pierde la conexión.</string>
     <string name="p1_trial">Iniciar · máx. 10 s</string>
@@ -1195,8 +1193,6 @@
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Actividad reciente</string>
-    <string name="home_cycle_day_named">%1$s en %2$s</string>
-    <string name="home_cycle_day_numbered">Día %1$d en %2$s</string>
     <string name="home_cd_open_just_lift">Abrir Just Lift</string>
     <string name="home_no_routine_assigned">Sin rutina asignada</string>
     <string name="home_no_recent_workouts">Aún no hay entrenamientos recientes.</string>
@@ -2388,4 +2384,8 @@
     <string name="power_loss_rom_untrusted">No disponible, sin referencia</string>
     <string name="power_loss_rom_percent_of_reference">%1$d % de la referencia</string>
     <string name="power_loss_trigger_only_row">Intento de trabajo %1$d • observación del activador, sin repetición completada</string>
+    <string name="tab_stats">Análisis</string>
+    <string name="tab_insights">Ideas</string>
+    <string name="tab_home">Inicio</string>
+    <string name="tab_settings">Ajustes</string>
 </resources>

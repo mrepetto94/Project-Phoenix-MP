@@ -133,8 +133,6 @@
     <string name="p1_counters">Cables · %1$d / %2$d reps</string>
     <string name="p1_previous">Last set</string>
     <string name="p1_wait_reps">Waiting for final reps…</string>
-    <string name="p1_long">Select 15 s test</string>
-    <string name="p1_short">Return to 10 s</string>
     <string name="p1_trial_long">Start · 15 s max</string>
     <string name="p1_safety_long">Keep the physical stop within reach. The Standard test lasts up to 15 seconds. Use the physical stop if the connection drops.</string>
     <string name="p1_trial">Start · 10 s max</string>
@@ -1257,8 +1255,6 @@
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Recent Activity</string>
-    <string name="home_cycle_day_named">%1$s in %2$s</string>
-    <string name="home_cycle_day_numbered">Day %1$d in %2$s</string>
     <string name="home_cd_open_just_lift">Open Just Lift</string>
     <string name="home_no_routine_assigned">No routine assigned</string>
     <string name="home_no_recent_workouts">No recent workouts yet.</string>
@@ -2392,4 +2388,8 @@
     <string name="power_loss_rom_untrusted">Unavailable, reference not established</string>
     <string name="power_loss_rom_percent_of_reference">%1$d% of reference</string>
     <string name="power_loss_trigger_only_row">Working attempt %1$d • trigger observation, no completed rep recorded</string>
+    <string name="tab_stats">Stats</string>
+    <string name="tab_insights">Insights</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_settings">Settings</string>
 </resources>

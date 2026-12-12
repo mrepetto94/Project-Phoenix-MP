@@ -140,8 +140,6 @@
     <string name="p1_counters">Cavi · %1$d / %2$d ripetizioni</string>
     <string name="p1_previous">Ultima serie</string>
     <string name="p1_wait_reps">Attendo le ultime ripetizioni…</string>
-    <string name="p1_long">Seleziona prova da 15 s</string>
-    <string name="p1_short">Torna a 10 s</string>
     <string name="p1_trial_long">Avvia · max 15 s</string>
     <string name="p1_safety_long">Tieni a portata di mano l’arresto fisico. La prova Standard dura fino a 15 secondi. Usa l’arresto fisico se cade la connessione.</string>
     <string name="p1_trial">Avvia · max 10 s</string>
@@ -1181,8 +1179,6 @@
     <string name="splash_tagline">Rinasci dalle ceneri</string>
     <!-- Home Screen -->
     <string name="home_recent_activity">Attività recente</string>
-    <string name="home_cycle_day_named">%1$s in %2$s</string>
-    <string name="home_cycle_day_numbered">Giorno %1$d in %2$s</string>
     <string name="home_cd_open_just_lift">Apri Just Lift</string>
     <string name="home_no_routine_assigned">Nessuna routine assegnata</string>
     <string name="home_no_recent_workouts">Nessun allenamento recente.</string>
@@ -2368,4 +2364,8 @@
     <string name="power_loss_rom_untrusted">Non disponibile, riferimento non stabilito</string>
     <string name="power_loss_rom_percent_of_reference">%1$d% del riferimento</string>
     <string name="power_loss_trigger_only_row">Tentativo di lavoro %1$d • osservazione di attivazione, nessuna ripetizione completata registrata</string>
+    <string name="tab_stats">Analisi</string>
+    <string name="tab_insights">Consigli</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_settings">Opzioni</string>
 </resources>
