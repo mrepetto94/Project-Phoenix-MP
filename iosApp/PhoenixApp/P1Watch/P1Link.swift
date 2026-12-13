@@ -19,12 +19,21 @@ struct P1Snapshot {
     }
     var rest: Int64 { phase == "rest" ? Int64(self["restEnd"]) ?? 0 : 0 }
     var deadline: Date { Date(timeIntervalSince1970: Double(rest) / 1000) }
+    var checkRunning: Bool {
+        online && self["preflight"] == "1" && self["armed"] == "0" &&
+            self["checkRunning"] == "1" && self["canStop"] == "1"
+    }
     func allows(_ action: String) -> Bool {
         guard online else { return false }
         switch action {
         case "stop": return self["canStop"] == "1"
         case "enable":
             return phase == "idle" && self["canEnable"] == "1" && self["armed"] == "0" && self["preflight"] != "1"
+        case "checkLoad", "checkStart":
+            guard self["preflight"] == "1", self["armed"] == "0", self["canStop"] != "1",
+                  self["checkRunning"] != "1" else { return false }
+            if action == "checkLoad" { return self["canCheckLoad"] == "1" }
+            return self["canCheckStart"] == "1" && self["kg"] == "2"
         case "start", "load":
             guard self["armed"] == "1", self["preflight"] != "1" else { return false }
             if action == "start" {
@@ -50,7 +59,8 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
     // revision can acknowledge the machine transition.
     private var startingRevision: String?
     var canStop: Bool {
-        state.allows("stop") || startingRevision != nil || pending == "start" || pending == "stop"
+        state.allows("stop") || startingRevision != nil || pending == "start" ||
+            pending == "checkStart" || pending == "stop"
     }
     private var visible = false
     private var request: UUID?
@@ -147,8 +157,11 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
         }
         if pending != nil { rejected = snapshot["accepted"] != "1" }
         else if state.token != snapshot.token { rejected = false }
-        if pending == "start" && !rejected { startingRevision = state.token }
+        if (pending == "start" || pending == "checkStart") && !rejected { startingRevision = state.token }
         if startingRevision != snapshot.token { startingRevision = nil }
+        if snapshot.checkRunning && !state.checkRunning && pending != "stop" {
+            WKInterfaceDevice.current().play(.notification)
+        }
         if snapshot.rest != state.rest {
             restToSignal = snapshot.deadline > .now ? snapshot.rest : nil
         }

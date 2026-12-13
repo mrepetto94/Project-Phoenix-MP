@@ -14,7 +14,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     private var link: WCSession?
     private var snapshot: Fields = [:]
     private var updated: Date?
-    private var pulses: [(key: String, token: String, issued: Date)] = []
+    private var pulses: [(key: String, token: String, issued: Date, checkRunning: Bool)] = []
     private var startAccepted: Date?
     private var recentIDs: [UUID] = []
     private var pending: String?
@@ -125,6 +125,11 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         return (0.0...3.0).contains(-date.timeIntervalSinceNow)
     }
 
+    private var checkRunning: Bool {
+        foreground && snapshot["preflight"] == "1" && snapshot["armed"] == "0" &&
+            snapshot["checkRunning"] == "1" && snapshot["canStop"] == "1"
+    }
+
     private func response() -> Fields {
         guard connected, nativeSession,
               fresh(updated), let token = snapshot["token"] else {
@@ -132,7 +137,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
                     "canLoad": "0", "canStart": "0", "canStop": "0", "canSave": "0"]
         }
         let key = UUID().uuidString
-        pulses.append((key, token, Date()))
+        pulses.append((key, token, Date(), checkRunning))
         if pulses.count > 8 { pulses.removeFirst() }
         var fields = snapshot
         fields["heartbeat"] = key
@@ -155,6 +160,11 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
             // A navigation request only. Never translate it to a trainer command.
             return foreground && phase == "idle" && fields.count == 4 && snapshot["canEnable"] == "1" &&
                 snapshot["preflight"] == "0" && snapshot["armed"] == "0"
+        case "checkLoad", "checkStart":
+            guard foreground, fields.count == 4, snapshot["preflight"] == "1", snapshot["armed"] == "0",
+                  snapshot["canStop"] != "1", snapshot["checkRunning"] != "1" else { return false }
+            if action == "checkLoad" { return snapshot["canCheckLoad"] == "1" }
+            return snapshot["canCheckStart"] == "1" && snapshot["kg"] == "2"
         case "load", "start":
             guard snapshot["armed"] == "1", fields.count == 5,
                   let raw = fields["kg"], let kg = Int(raw), String(kg) == raw,
@@ -174,13 +184,23 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     }
 
     private func apply(_ fields: Fields) -> Bool {
-        guard connected, let action = fields["action"], permits(fields, action: action) else { return false }
-        return submit(fields, origin: "native")
+        guard connected, fields["verifiedPress"] == nil, let action = fields["action"],
+              permits(fields, action: action) else { return false }
+        // Emergency Stop does not need a current grant. Only a press from a
+        // Watch that saw this running trial can count toward verification.
+        var command = fields
+        if action == "stop", checkRunning, fresh(updated),
+           let pulse = pulses.first(where: { $0.key == fields["heartbeat"] }),
+           pulse.checkRunning, fresh(pulse.issued), pulse.token == snapshot["token"],
+           fields["token"] == pulse.token {
+            command["verifiedPress"] = "1"
+        }
+        return submit(command, origin: "native")
     }
 
     // The widget cannot invoke the native watch's one-message start path.
     func submitLive(_ fields: [String: String]) -> Bool {
-        guard let action = fields["action"],
+        guard fields["verifiedPress"] == nil, let action = fields["action"],
               ["prepare", "confirm", "stop", "skip", "save"].contains(action),
               action == "stop" || foreground else { return false }
         return submit(fields, origin: "live")
@@ -201,7 +221,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         pending = nil
         if accepted {
             expireGrants()
-            if fields["action"] == "start" { startAccepted = Date() }
+            if fields["action"] == "start" || fields["action"] == "checkStart" { startAccepted = Date() }
             if fields["action"] == "stop" { startAccepted = nil }
         }
         return accepted

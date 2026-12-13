@@ -60,7 +60,11 @@ internal class P1Wrist(
         private set
     var pending by mutableStateOf<InnodigymP1Action?>(null)
         private set
-    private var phoneStop = false
+    private var manualCheckStop = false
+    private var checkAttempt = 0L
+    private var requestedCheck by mutableStateOf(false)
+    var checkRevision by mutableStateOf(generateUUID())
+        private set
     private var ownerCurrent: () -> Boolean = { false }
     var retained = false
         private set
@@ -126,7 +130,10 @@ internal class P1Wrist(
         commands = null
         retained = false
         ownerCurrent = { false }
-        phoneStop = false
+        manualCheckStop = false
+        requestedCheck = false
+        checkAttempt++
+        checkRevision = generateUUID()
         enabled = false
         machine = null
         pending = null
@@ -135,33 +142,111 @@ internal class P1Wrist(
         probe.disconnect()
     }
 
-    fun stop(fromPhone: Boolean = true): Boolean {
+    private val checkKg: Int? get() {
+        val m = machine ?: return null
+        if (!preflight || !m.canStart && !m.runningConfirmed) return null
+        val kg = m.telemetry.loadFieldsRaw.firstOrNull()?.div(10) ?: return null
+        if (kg !in 2..10 || m.telemetry.modeRaw != InnodigymP1Mode.Standard.code ||
+            m.telemetry.secondModeRaw != InnodigymP1Mode.Standard.code ||
+            m.telemetry.loadFieldsRaw.take(2) != listOf(kg * 10, kg * 10)) return null
+        return kg
+    }
+
+    private val checkSession get() = preflight && commands != null && !retained && ownerCurrent() &&
+        !day.uncertain && day.failure == null && !day.menu && !day.manual &&
+        !day.guestTurn && day.guestName.isEmpty() && !day.owner.finished &&
+        day.owner.next?.bodyweight != true && day.owner.remaining(now()) == 0 &&
+        day.active == null && day.review == null && !day.saving && day.pending == null
+    private val readyForCheck get() = checkSession && fresh && probe.ready && probe.checking && !inFlight
+    val canCheckLoad get() = readyForCheck && machine?.setArmed == false && (checkKg ?: 0) in 3..10
+    val canCheckStart get() = readyForCheck && checkKg == 2
+    val checkRunning get() = requestedCheck && checkSession && fresh && probe.physicalReady &&
+        machine?.runningConfirmed == true && checkKg == 2
+
+    fun stop(): Boolean = requestStop(checkRunning)
+
+    private fun requestStop(provesCheck: Boolean): Boolean {
         val sink = commands ?: return false
         if (!stopAvailable && !trialActive) return false
         if (machine?.stopping == true) return true
         invalidate()
-        if (!sink.trySend(InnodigymP1Action.Stop).isSuccess) return false
+        // Revoke any paced write before unblocking the radio coroutine. A
+        // second or stale Stop may still release, never upgrade the proof.
+        checkAttempt++
+        if (requestedCheck) {
+            manualCheckStop = provesCheck
+            requestedCheck = false
+        }
+        if (!sink.trySend(InnodigymP1Action.Stop).isSuccess) {
+            manualCheckStop = false
+            return false
+        }
         if (armed) pending = InnodigymP1Action.Stop
-        else if (fromPhone && machine?.runningConfirmed == true) phoneStop = true
         return true
     }
 
-    /** The only way to arm is a phone-local trial and an acknowledged, manually
-     * requested Stop in this very connection. Trial reps never enter the log. */
-    fun trial(action: InnodigymP1Action) {
-        if (!preflight || day.uncertain || !fresh) return
-        if (action is InnodigymP1Action.StartAt) phoneStop = false
-        probe.issue(action) { commands?.trySend(it)?.isSuccess == true }
+    fun phoneCheckLoad(revision: String) =
+        revision == checkRevision && requestCheck(start = false, native = false)
+    fun phoneCheckStart(revision: String) =
+        revision == checkRevision && requestCheck(start = true, native = false)
+
+    // Holding the explicitly labelled control confirms physical Stop access
+    // for this attempt only. No tap, sync, timeout or idle ACK can arm a set.
+    private fun requestCheck(start: Boolean, native: Boolean): Boolean {
+        if (if (start) !canCheckStart else !canCheckLoad) return false
+        val sink = commands ?: return false
+        val kg = checkKg ?: return false
+        val accepted = clock.markNow()
+        val turn = day.owner
+        val index = turn.index
+        val link = nativeGeneration
+        val attempt = ++checkAttempt
+        val valid = {
+            checkAttempt == attempt && commands === sink && checkSession &&
+                day.owner === turn && turn.index == index &&
+                (!native || link == nativeGeneration && nativeConnected) &&
+                accepted.elapsedNow().inWholeMilliseconds in 0..1400
+        }
+        val action = if (start) InnodigymP1Action.StartAt(20, valid = valid)
+            else InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 20, valid,
+                previousDeciKg = kg * 10, checkOnly = true)
+        manualCheckStop = false
+        probe.physicalReady = start
+        requestedCheck = start
+        var queued = false
+        probe.issue(action) {
+            queued = sink.trySend(it).isSuccess
+            queued
+        }
+        if (!queued) {
+            requestedCheck = false
+            probe.physicalReady = false
+            return false
+        }
+        checkRevision = generateUUID()
+        invalidate()
+        return true
     }
+
     fun observe(value: InnodigymP1ControlState): Boolean {
         if (!enabled || commands == null) return false
+        val previousKg = checkKg
+        val previousReady = preflight && probe.ready && fresh
         machine = value
         sampleTime = clock.markNow()
         if (!armed) {
             probe.observe(value)
-            val verified = phoneStop && value.setArmed && probe.physicalReady
+            if (previousKg != checkKg || previousReady != probe.ready) checkRevision = generateUUID()
+            val verified = manualCheckStop && probe.physicalReady && value.canStartSet &&
+                !probe.checking && checkKg == 2 && checkSession
+            if (!value.mayBeRunning && !value.stopping && (value.processed is InnodigymP1Action.StartAt ||
+                    value.processed == InnodigymP1Action.Stop)) {
+                requestedCheck = false
+                manualCheckStop = false
+                probe.physicalReady = false
+            }
             if (!probe.checking && probe.ready && !verified) probe.checkStop(2)
-            if (!verified || !value.canStartSet || probe.checking) return false
+            if (!verified) return false
             armed = true
             invalidate()
         }
@@ -176,7 +261,7 @@ internal class P1Wrist(
     }
     private val fresh get() = sampleTime?.elapsedNow()?.inWholeMilliseconds?.let { it in 0..1300 } == true
 
-    // Only navigation can be requested before an acknowledged physical stop.
+    // Enabling control opens the short check without issuing a BLE command.
     // Re-evaluate on receipt: the athlete or the machine may have moved.
     private val canEnable get() = !enabled && commands == null && day.changeable &&
         !day.menu && !day.manual && !day.guestTurn && day.guestName.isEmpty() &&
@@ -210,7 +295,7 @@ internal class P1Wrist(
         val shape = listOf(day.owner.log.id, day.owner.index, day.owner.until, day.guestTurn,
             day.guestName, day.menu, day.manual, phase(), day.load, day.review, day.review?.count,
             day.review?.kg, day.review?.settling, day.review?.queued, day.active?.serial,
-            canEnable, preflight, mayControl, canReview)
+            canEnable, preflight, checkKg, canCheckLoad, canCheckStart, checkRunning, mayControl, canReview)
         if (lastShape != shape || prepared?.elapsedNow()?.inWholeMilliseconds?.let { it !in 0..7999 } == true) {
             invalidate()
             lastShape = shape
@@ -222,6 +307,7 @@ internal class P1Wrist(
         if (phase == "offline") return mapOf("phase" to phase)
         val target = day.owner.next
         val load = when {
+            preflight -> checkKg
             target?.bodyweight == true -> null
             day.review != null -> day.review?.kg
             else -> day.load?.kg
@@ -241,6 +327,8 @@ internal class P1Wrist(
             "reps" to ((day.review?.reps ?: day.active?.reps)?.toString() ?: ""),
             "restEnd" to (if (phase == "rest") day.owner.until else 0L).toString(),
             "backgroundEligible" to bit(backgroundEligible),
+            "canCheckLoad" to bit(canCheckLoad), "canCheckStart" to bit(canCheckStart),
+            "checkRunning" to bit(checkRunning),
             "canEnable" to bit(canEnable), "preflight" to bit(preflight),
             "armed" to bit(enabled && armed), "canLoad" to bit(mayControl), "canStart" to bit(canStart),
             "canConfirm" to bit(canStart && prepared != null), "canStop" to bit(stopAvailable),
@@ -254,7 +342,15 @@ internal class P1Wrist(
         if (used.size > 128) used.remove(used.first())
         val action = message["action"] ?: return false
         if (day.guestTurn) return false
-        if (action == "stop") return stop(fromPhone = false)
+        if (action == "stop") {
+            // Stop is always available. Only the native bridge can attest a
+            // fresh tap against this exact, already running check.
+            refresh()
+            val verifiedPress = checkRunning && nativeConnected && message.size == 6 &&
+                message["origin"] == "native" && message["verifiedPress"] == "1" &&
+                !message["heartbeat"].isNullOrBlank() && message["token"] == token
+            return requestStop(verifiedPress)
+        }
         // Swift sets the origin after validating the external fields. A Live
         // Activity uses a two-step start and needs no WatchConnectivity session.
         val native = when (message["origin"]) {
@@ -267,6 +363,10 @@ internal class P1Wrist(
         refresh()
         if (message["token"] != token || day.menu || day.uncertain) return false
         when (action) {
+            "checkLoad", "checkStart" -> {
+                if (!native || message.size != 5 || phase() != "busy") return false
+                return requestCheck(start = action == "checkStart", native = true)
+            }
             "enable" -> {
                 // Four authenticated fields plus the origin stamped by the phone.
                 if (!native || message.size != 5 || !canEnable || phase() != "idle") return false

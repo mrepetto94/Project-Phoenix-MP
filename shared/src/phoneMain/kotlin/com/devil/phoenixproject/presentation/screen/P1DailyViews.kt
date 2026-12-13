@@ -1,5 +1,7 @@
 package com.devil.phoenixproject.presentation.screen
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -9,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
@@ -16,11 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.devil.phoenixproject.data.ble.InnodigymP1DiagnosticResult
 import com.devil.phoenixproject.domain.model.Routine
 import com.devil.phoenixproject.domain.model.currentTimeMillis
 import com.devil.phoenixproject.presentation.components.PhoenixButton
 import com.devil.phoenixproject.presentation.components.PhoenixButtonStyle
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.stringResource
@@ -379,20 +387,117 @@ internal fun P1DailyOptions(
     }
 }
 
+private const val CHECK_HOLD_MS = 1_200L
+
+internal fun checkHoldReady(
+    elapsed: Long, initial: String, current: String, eligible: Boolean, foreground: Boolean,
+) = elapsed >= CHECK_HOLD_MS && initial == current && eligible && foreground
+
+/** Single-touch hold. Recomposition for the same check must not restart the gesture. */
+@Composable
+private fun PhoneStopHold(wrist: P1Wrist, revision: String) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val label = stringResource(Res.string.p1_watch_hold)
+    val confirm = stringResource(Res.string.p1_watch_confirm)
+    val cue = stringResource(Res.string.p1_watch_phone_check)
+    var pressed by remember(wrist, revision) { mutableStateOf<TimeMark?>(null) }
+    var accessible by remember(wrist, revision) { mutableStateOf<TimeMark?>(null) }
+    var progress by remember(wrist, revision) { mutableFloatStateOf(0f) }
+    val started = pressed ?: accessible
+    LaunchedEffect(started) {
+        progress = 0f
+        if (started != null) {
+            while (progress < 1f) {
+                progress = (started.elapsedNow().inWholeMilliseconds / CHECK_HOLD_MS.toFloat()).coerceIn(0f, 1f)
+                if (progress < 1f) delay(24)
+            }
+        }
+    }
+    LaunchedEffect(accessible) {
+        if (accessible != null) {
+            delay(8_000)
+            accessible = null
+        }
+    }
+    fun confirmHold(start: TimeMark): Boolean =
+        checkHoldReady(start.elapsedNow().inWholeMilliseconds, revision, wrist.checkRevision,
+            wrist.canCheckStart, lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) &&
+            wrist.phoneCheckStart(revision)
+
+    val colors = MaterialTheme.colorScheme
+    val text = if (accessible != null) confirm else label
+    Surface(
+        color = colors.primary, contentColor = colors.onPrimary, shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .clearAndSetSemantics {
+                role = Role.Button
+                contentDescription = "$text. $cue"
+                // Screen readers synthesize clicks without down/up events. The
+                // first action only opens confirmation. Waiting never starts.
+                onClick(label = text) {
+                    val first = accessible
+                    when {
+                        pressed != null -> false
+                        first == null || first.elapsedNow().inWholeMilliseconds >= 8_000L -> {
+                            accessible = TimeSource.Monotonic.markNow()
+                            true
+                        }
+                        first.elapsedNow().inWholeMilliseconds < CHECK_HOLD_MS -> false
+                        else -> {
+                            accessible = null
+                            confirmHold(first)
+                        }
+                    }
+                }
+            }
+            .pointerInput(wrist, revision, lifecycle) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (currentEvent.changes.size != 1 || !wrist.canCheckStart ||
+                        wrist.checkRevision != revision || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        return@awaitEachGesture
+                    }
+                    down.consume()
+                    accessible = null
+                    val start = TimeSource.Monotonic.markNow()
+                    pressed = start
+                    try {
+                        val cancelled = withTimeoutOrNull(CHECK_HOLD_MS + 1L) {
+                            do {
+                                val touch = awaitPointerEvent().changes.singleOrNull()
+                                if (touch == null || touch.id != down.id || !touch.pressed || touch.isConsumed ||
+                                    touch.position.x !in 0f..size.width.toFloat() ||
+                                    touch.position.y !in 0f..size.height.toFloat() ||
+                                    (touch.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                                    !wrist.canCheckStart || wrist.checkRevision != revision) break
+                                if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) break
+                            } while (true)
+                            true
+                        }
+                        if (cancelled == null) confirmHold(start)
+                    } finally {
+                        pressed = null
+                    }
+                }
+            },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            if (started != null) LinearProgressIndicator(
+                progress = { progress }, color = colors.onPrimary, trackColor = colors.primary,
+                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
-    val workout = wrist.probe
     val machine = wrist.machine
-    val timer = workout.timerStart
-    var remaining by remember(timer) { mutableIntStateOf(workout.limit) }
-    LaunchedEffect(timer) {
-        if (timer != null) do {
-            remaining = (workout.limit - timer.elapsedNow().inWholeSeconds.toInt()).coerceAtLeast(0)
-            delay(200)
-        } while (remaining > 0)
-    }
+    val revision = wrist.checkRevision
     P1PanelFrame(
-        stringResource(Res.string.p1_watch_enable), stopEnabled = wrist.stopAvailable,
+        stringResource(Res.string.p1_check_title), stopEnabled = wrist.stopAvailable,
         onStop = { wrist.stop() }, onDismiss = cancel, allowDismiss = !wrist.inFlight,
         page = if (wrist.trialActive) "trial" else "check", linked = machine != null,
     ) {
@@ -401,15 +506,34 @@ internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
                 Caption(stringResource(Res.string.p1_day_status))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            wrist.trialActive -> {
-                if (machine.mayBeRunning && machine.runningConfirmed && !machine.stopping && remaining > 0) {
-                    Caption(stringResource(Res.string.p1_watch_stop_here))
-                }
-                P1ActiveSet(machine, workout.count, remaining.takeIf { timer != null })
+            machine.stopping -> Title(stringResource(Res.string.p1_stopping))
+            wrist.checkRunning -> {
+                Text(stringResource(Res.string.p1_watch_stop_here),
+                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
+                    style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                Caption(stringResource(Res.string.p1_running))
             }
+            !machine.mayBeRunning && !machine.canConfigure ->
+                Caption(stringResource(Res.string.p1_control_failed), true)
+            wrist.trialActive || wrist.inFlight -> {
+                Caption(stringResource(Res.string.p1_awaiting_machine))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            wrist.canCheckStart -> {
+                if (wrist.probe.checkFailed) Caption(stringResource(Res.string.p1_check_failed), true)
+                Caption(stringResource(Res.string.p1_watch_phone_check))
+                PhoneStopHold(wrist, revision)
+            }
+            wrist.canCheckLoad -> {
+                P1MachineReadout(machine)
+                Action(stringResource(Res.string.p1_prepare_check), primary = true) {
+                    if (wrist.canCheckLoad && wrist.checkRevision == revision) wrist.phoneCheckLoad(revision)
+                }
+            }
+            !machine.canStart -> Caption(stringResource(Res.string.p1_watch_manual_check))
             else -> {
-                Caption(stringResource(wrist.guide.hint))
-                P1StopCheck(workout, cancel, wrist::trial)
+                Caption(stringResource(Res.string.p1_awaiting_machine))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
     }

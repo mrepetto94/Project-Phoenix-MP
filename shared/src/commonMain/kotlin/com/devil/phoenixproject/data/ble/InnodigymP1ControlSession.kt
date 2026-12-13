@@ -24,9 +24,14 @@ internal sealed interface InnodigymP1Action {
         val rawLoad: Int,
         val valid: (() -> Boolean)? = null,
         val previousDeciKg: Int? = null,
+        val checkOnly: Boolean = false,
     ) : InnodigymP1Action
     data object Start : InnodigymP1Action
-    data class StartAt(val expectedRawLoad: Int, val extended: Boolean = false) : InnodigymP1Action
+    data class StartAt(
+        val expectedRawLoad: Int,
+        val extended: Boolean = false,
+        val valid: (() -> Boolean)? = null,
+    ) : InnodigymP1Action
     data class StartSet(val expectedRawLoad: Int, val physicalStopVerified: Boolean, val valid: (() -> Boolean)? = null) : InnodigymP1Action
     data object Stop : InnodigymP1Action
 }
@@ -139,6 +144,32 @@ internal suspend fun runInnodigymP1Control(
         }
     }
 
+    suspend fun configure(action: InnodigymP1Action.Configure): Boolean {
+        val valid = action.valid
+        if (valid == null) {
+            if (action.checkOnly || action.previousDeciKg != null || !state().canConfigure) return false
+            send(InnodigymP1Control.configure(action.mode, action.rawLoad))
+            return true
+        }
+        val previous = action.previousDeciKg ?: return false
+        if (action.mode != InnodigymP1Mode.Standard) return false
+        // An unarmed lease may only reduce a known, symmetric Standard load
+        // to the trial weight. This grants no permission to begin the trial.
+        if (action.checkOnly && (setArmed || action.rawLoad != 20 || previous !in 30..100)) return false
+        fun eligible() = (if (action.checkOnly) state().canStart else state().canStartSet) &&
+            telemetry.hasStandardLoad(previous) && valid()
+        if (!eligible()) return false
+        // A manual change on either cable after the wrist snapshot wins.
+        telemetry = if (action.checkOnly) {
+            unlessInterrupted(readTelemetry) ?: return false
+        } else readTelemetry()
+        if (!eligible()) return false
+        val frame = InnodigymP1Control.configure(action.mode, action.rawLoad)
+        return if (action.checkOnly) {
+            unlessInterrupted { sendIfCurrent(frame, valid) } == true
+        } else sendIfCurrent(frame, valid)
+    }
+
     suspend fun runStandard(
         expectedRawLoad: Int,
         extended: Boolean = false,
@@ -235,22 +266,10 @@ internal suspend fun runInnodigymP1Control(
             stopRequested = false
             when (action) {
                 is InnodigymP1Action.Configure -> {
-                    val valid = action.valid
-                    val written = if (valid == null) {
-                        if (action.previousDeciKg == null && state().canConfigure) {
-                            send(InnodigymP1Control.configure(action.mode, action.rawLoad))
-                            true
-                        } else false
-                    } else if (action.previousDeciKg != null && action.mode == InnodigymP1Mode.Standard &&
-                        state().canStartSet && telemetry.hasStandardLoad(action.previousDeciKg) && valid()
-                    ) {
-                        // A manual change after the wrist snapshot wins, even if
-                        // the new load is also supported and both cables agree.
-                        telemetry = readTelemetry()
-                        state().canStartSet && telemetry.hasStandardLoad(action.previousDeciKg) &&
-                            valid() && sendIfCurrent(InnodigymP1Control.configure(action.mode, action.rawLoad), valid)
-                    } else false
-                    if (written) {
+                    val written = configure(action)
+                    if (stopRequested) {
+                        stop()
+                    } else if (written) {
                         awaitTelemetry {
                             it.modeRaw == action.mode.code && it.secondModeRaw == action.mode.code &&
                                 it.loadFieldsRaw.take(2) == listOf(action.rawLoad, action.rawLoad) &&
@@ -261,7 +280,9 @@ internal suspend fun runInnodigymP1Control(
                 InnodigymP1Action.Start -> runStandard(telemetry.loadFieldsRaw[0], freshCheck = false)
                 is InnodigymP1Action.StartAt -> {
                     setArmed = false
-                    runStandard(action.expectedRawLoad, extended = action.extended)
+                    if (action.valid == null || (!action.extended && action.expectedRawLoad == 20)) {
+                        runStandard(action.expectedRawLoad, extended = action.extended, valid = action.valid)
+                    }
                 }
                 is InnodigymP1Action.StartSet -> {
                     if (action.physicalStopVerified && state().canStartSet) {
@@ -273,7 +294,9 @@ internal suspend fun runInnodigymP1Control(
             }
             // A Stop consumed inside a guarded start/set never reaches nextAction().
             // Its terminal result must retire the wrist's pending Stop.
-            val processed = if (action is InnodigymP1Action.StartSet && action.valid != null && stopRequested) {
+            val guardedStart = (action is InnodigymP1Action.StartSet && action.valid != null) ||
+                (action is InnodigymP1Action.StartAt && action.valid != null)
+            val processed = if (guardedStart && stopRequested) {
                 InnodigymP1Action.Stop
             } else action
             onState(state(processed))

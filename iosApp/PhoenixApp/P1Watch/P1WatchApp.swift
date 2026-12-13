@@ -42,15 +42,8 @@ private struct P1Wrist: View {
                 Text("Verifica la P1 Max").font(.headline)
                 Text("Usa l’arresto fisico.").foregroundStyle(.orange).bold()
             } else if snapshot["preflight"] == "1" {
-                if link.rejected || link.pending == "stop" || (snapshot.phase == "active" && !link.canStop) {
-                    Text("Se continua, usa l’arresto fisico.").font(.footnote).foregroundStyle(.orange)
-                } else {
-                    Text("Verifica su iPhone").font(.headline)
-                    if !link.canStop {
-                        Text("Segui i passaggi in Phoenix.").font(.footnote)
-                    }
-                    Text("Quando leggi «Resistenza attiva», premi Stop sull’iPhone.").font(.footnote)
-                }
+                StopCheck(link: link, snapshot: snapshot)
+                    .id(snapshot.token)
             } else if link.canStop || snapshot.phase == "active" || snapshot.phase == "busy" {
                 if snapshot.phase == "active" {
                     Text(verbatim: snapshot["reps"].isEmpty ? "–" : snapshot["reps"])
@@ -112,6 +105,47 @@ private struct P1Wrist: View {
     }
 }
 
+private struct StopCheck: View {
+    @ObservedObject var link: P1Link
+    let snapshot: P1Snapshot
+    @State private var pressing = false
+
+    var body: some View {
+        if link.pending == "stop" || (link.canStop && link.rejected) ||
+            (snapshot.phase == "active" && !link.canStop) {
+            Text("Se continua, usa l’arresto fisico.").font(.footnote).foregroundStyle(.orange)
+        } else if snapshot.checkRunning {
+            Text("Ora premi Stop").font(.headline)
+        } else if link.canStop || link.pending != nil {
+            ProgressView()
+        } else if snapshot.allows("checkLoad") {
+            Text("Verifica Stop").font(.headline)
+            Button("Imposta 2 kg") {
+                link.perform("checkLoad", token: snapshot.token)
+            }
+            .buttonStyle(.borderedProminent).tint(.mint)
+            Text("Per cavo · senza avvio").font(.caption)
+        } else if snapshot.allows("checkStart") {
+            Text("Verifica Stop").font(.headline)
+            Text("Stop fisico a portata?").font(.footnote)
+            Text("Tieni per avviare · 2 kg/cavo")
+                .lineLimit(2)
+                .font(.callout.bold())
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(.mint.opacity(pressing ? 0.50 : 0.20), in: Capsule())
+                .contentShape(Capsule())
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Tieni premuto per confermare e avviare la prova.")
+                .onLongPressGesture(minimumDuration: 1.2, maximumDistance: 16) {
+                    link.perform("checkStart", token: snapshot.token)
+                } onPressingChanged: { pressing = $0 }
+        } else {
+            Text("Verifica Stop").font(.headline)
+            Text("Controlla l’iPhone.").font(.footnote)
+        }
+    }
+}
+
 private struct Preparation: View {
     @ObservedObject var link: P1Link
     let snapshot: P1Snapshot
@@ -132,7 +166,6 @@ private struct Preparation: View {
                 }
                 .buttonStyle(.borderedProminent).tint(.mint)
                 .disabled(link.pending != nil)
-                Text("Apre Verifica Stop sull’iPhone.").font(.footnote)
             } else if let bounds = snapshot.limits {
                 let value = choice.map { Int($0.rounded()) } ?? snapshot.kg ?? bounds.lowerBound
                 let change = snapshot.kg != value

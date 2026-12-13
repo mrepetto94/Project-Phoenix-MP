@@ -80,6 +80,52 @@ final class Simulation: NSObject {
         if action == "save" { msg["reps"] = "10"; msg["rir"] = "2" }
         return msg
     }
+    func verification() async {
+        current = ["phase": "busy", "token": "prepare", "armed": "0", "preflight": "1",
+                   "kg": "8", "canCheckLoad": "1", "canCheckStart": "0", "canStop": "0"]
+        let setup = await send()
+        check(await send(request(setup, "checkStart"))["accepted"] == "0", "Started before preparation")
+        check(await send(request(setup, "checkLoad"))["accepted"] == "1", "Preparation rejected")
+        current["canCheckLoad"] = "0"
+        current["canCheckStart"] = "1"
+        current["token"] = "ready"
+        current["kg"] = "2"
+        let ready = await send()
+        var modified = request(ready, "checkStart")
+        modified["kg"] = "2"
+        check(await send(modified)["accepted"] == "0", "Accepted extra trial fields")
+        check(!bridge.submitLive(request(ready, "checkStart")), "Widget initiated trial")
+        check(await send(request(ready, "checkStart"))["accepted"] == "1", "Trial rejected")
+        check(await send(request(ready, "stop"))["accepted"] == "1", "Immediate Stop blocked")
+        check(sent.last?["verifiedPress"] == nil, "Premature Stop qualified")
+        current["token"] = "active"
+        current["phase"] = "active"
+        current["canCheckStart"] = "0"
+        current["canStop"] = "1"
+        let starting = await send()
+        current["checkRunning"] = "1"
+        publish()
+        check(await send(request(starting, "stop"))["accepted"] == "1", "Early press did not stop")
+        check(sent.last?["verifiedPress"] == nil, "Early Stop retroactively verified")
+        let active = await send()
+        var forged = request(active, "stop")
+        forged["verifiedPress"] = "1"
+        check(await send(forged)["accepted"] == "0" && !bridge.submitLive(forged), "Accepted forged proof")
+        check(bridge.submitLive(request(active, "stop")), "Widget cannot stop")
+        check(sent.last?["verifiedPress"] == nil, "Widget verified the trial")
+        check(await send(request(active, "stop"))["accepted"] == "1", "Expired pulse cannot stop")
+        check(sent.last?["verifiedPress"] == nil, "Expired pulse verified")
+        let currentGrant = await send()
+        check(await send(request(currentGrant, "stop"))["accepted"] == "1", "Verified Stop rejected")
+        check(sent.last?["verifiedPress"] == "1" && sent.last?["origin"] == "native", "Fresh Stop not marked")
+        let resigning = await send()
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        app.applicationState = .background
+        check(await send(request(resigning, "stop"))["accepted"] == "1", "Background Stop lost")
+        check(sent.last?["verifiedPress"] == nil, "Background Stop verified")
+        check(await send(request(ready, "checkStart"))["accepted"] == "0", "Background check started")
+        check(sent.filter { $0["verifiedPress"] != nil }.count == 1, "Unexpected proof count")
+    }
     func run() async {
         center.addObserver(self, selector: #selector(refresh(_:)), name: .init("P1Watch.refresh"), object: nil)
         center.addObserver(self, selector: #selector(status(_:)), name: .init("P1Watch.status"), object: nil)
@@ -148,6 +194,7 @@ final class Simulation: NSObject {
         publish()
         check(await send(request(await send(), "enable"))["accepted"] == "1", "Foreground navigation blocked")
         check(sent.compactMap { $0["action"] } == ["load", "start", "stop", "save", "skip", "enable"], "Unexpected command list")
+        await verification()
         print("OK (\(count) assertions, real P1WatchBridge, simulated lifecycle and transport)")
     }
 }

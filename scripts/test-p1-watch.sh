@@ -47,7 +47,8 @@ final class WCSession {
 struct WKInterfaceDevice {
     enum Haptic { case notification }
     static func current() -> Self { Self() }
-    func play(_ kind: Haptic) {}
+    static var notifications = 0
+    func play(_ kind: Haptic) { Self.notifications += 1 }
 }
 SWIFT
     # Keep P1Snapshot and P1Link verbatim. Replace only their framework imports.
@@ -88,6 +89,59 @@ enum Simulation {
         last("sync").reply(response)
         await settle()
         check(link.state.token == response["token"], "No snapshot after sync")
+    }
+
+    static func verification(_ link: P1Link) async {
+        var trial = snapshot("check-load", phase: "busy")
+        trial["preflight"] = "1"
+        trial["armed"] = "0"
+        trial["canCheckLoad"] = "1"
+        await sync(link, trial)
+        let before = radio.sent.count
+        link.perform("checkStart", token: "check-load")
+        link.perform("checkLoad", token: "old")
+        check(radio.sent.count == before && !link.canStop, "Stale or ungranted trial command")
+        link.perform("checkLoad", token: "check-load")
+        let prepare = last("checkLoad")
+        check(prepare.fields.count == 4 && prepare.fields["kg"] == nil, "Unexpected checkLoad payload")
+        trial["canCheckLoad"] = "0"
+        trial["canCheckStart"] = "1"
+        trial["token"] = "check-ready"
+        trial["kg"] = "2"
+        prepare.reply(trial)
+        await settle()
+        check(radio.sent.count == before + 1 && !link.canStop, "Check load automatically started a trial")
+        link.perform("checkStart", token: "check-ready")
+        let first = last("checkStart")
+        check(first.fields.count == 4 && link.canStop, "Trial did not offer immediate Stop")
+        link.perform("stop", token: "check-ready")
+        let early = last("stop")
+        check(early.fields["verifiedPress"] == nil, "Watch must not mark a verified press")
+        early.reply(trial)
+        await settle()
+        first.reply(snapshot("late", phase: "active"))
+        await settle()
+        check(!link.canStop && link.state.token == "check-ready", "Delayed trial accepted after Stop")
+        link.perform("checkStart", token: "check-ready")
+        last("checkStart").reply(trial)
+        await settle()
+        check(link.canStop, "Stop lost before trial telemetry")
+        let signals = WKInterfaceDevice.notifications
+        trial["token"] = "running"
+        trial["phase"] = "active"
+        trial["canCheckStart"] = "0"
+        trial["canStop"] = "1"
+        trial["checkRunning"] = "1"
+        await sync(link, trial)
+        await sync(link, trial)
+        check(WKInterfaceDevice.notifications == signals + 1, "Missing or repeated Stop cue")
+        link.perform("stop", token: "running")
+        let stop = last("stop")
+        check(stop.fields.count == 4 && stop.fields["verifiedPress"] == nil, "Nonstandard Stop fields")
+        stop.reply(snapshot("armed", kg: "2"))
+        await settle()
+        check(!link.canStop && !link.state.allows("checkStart"), "Trial privilege after arming")
+        print("PASS • separate preparation, intentional trial, immediate Stop and active cue")
     }
 
     static func run() async {
@@ -189,6 +243,7 @@ enum Simulation {
         link.perform("enable", token: "phone")
         link.perform("load", token: "phone", kg: 8)
         check(link.state.online && radio.sent.count == during, "Repeated activation or premature load")
+        await verification(link)
         await sync(link, snapshot("active-again", phase: "active"))
         link.perform("stop", token: "active-again")
         last("stop").fail(NSError(domain: "FakeConnectionLoss", code: 1))

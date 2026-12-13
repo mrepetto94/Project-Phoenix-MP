@@ -51,6 +51,10 @@ class InnodigymP1FullSetTest {
                     beforeWrite(false)
                     active = false
                 }
+                bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 20)) -> {
+                    configurations.add(20)
+                    load = 20
+                }
                 bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 30)) -> {
                     configurations.add(30)
                     load = 30
@@ -114,6 +118,121 @@ class InnodigymP1FullSetTest {
         assertFalse(reconnected.latest.setArmed)
         assertTrue(reconnected.starts.isEmpty())
         reconnected.finish()
+    }
+
+    private fun checkLoad(previous: Int, valid: () -> Boolean = { true }) =
+        InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 20, valid, previous, checkOnly = true)
+
+    @Test fun guardedCheckReductionDoesNotStartOrArmAndTheTrialRequiresAnActiveStop() = runTest {
+        val rig = Rig(this, load = 80)
+        rig.send(checkLoad(80))
+        assertEquals(listOf(20), rig.configurations)
+        assertTrue(rig.starts.isEmpty())
+        assertFalse(rig.latest.setArmed)
+        rig.send(start())
+        assertTrue(rig.starts.isEmpty())
+        rig.send(InnodigymP1Action.StartAt(20) { true })
+        advanceTimeBy(301)
+        assertTrue(rig.latest.runningConfirmed)
+        assertFalse(rig.latest.setArmed)
+        rig.send(stop)
+        assertTrue(rig.latest.canStartSet)
+        assertEquals(1, rig.stops.size)
+        rig.load = 80
+        advanceTimeBy(301)
+        rig.send(checkLoad(80))
+        assertEquals(listOf(20), rig.configurations)
+        rig.finish()
+    }
+
+    @Test fun onlyAnUnarmedExplicitWholeStandardReductionCanUseTheCheckPath() = runTest {
+        for (load in listOf(20, 25, 30, 75, 80, 100, 110)) {
+            val rig = Rig(this, load = load)
+            val request = checkLoad(load)
+            rig.send(request.copy(valid = null, previousDeciKg = null))
+            rig.send(request.copy(valid = null))
+            rig.send(request.copy(previousDeciKg = null))
+            rig.send(request.copy(previousDeciKg = load + 10))
+            rig.send(request.copy(mode = InnodigymP1Mode.Eccentric))
+            rig.send(request.copy(rawLoad = 30))
+            rig.send(request.copy(checkOnly = false))
+            rig.send(checkLoad(load) { false })
+            assertTrue(rig.configurations.isEmpty())
+            rig.send(request)
+            assertEquals(if (load in setOf(30, 80, 100)) listOf(20) else emptyList(), rig.configurations)
+            assertFalse(rig.latest.setArmed)
+            assertTrue(rig.starts.isEmpty())
+            rig.finish()
+        }
+    }
+
+    @Test fun guardedTrialCannotStartAtHigherLoadOrWithAnExtendedDeadline() = runTest {
+        for (load in listOf(20, 80)) {
+            val rig = Rig(this, load = load)
+            rig.send(InnodigymP1Action.StartAt(load, extended = load == 20) { true })
+            rig.send(InnodigymP1Action.StartAt(load) { false })
+            assertTrue(rig.starts.isEmpty())
+            assertFalse(rig.latest.setArmed)
+            rig.finish()
+        }
+    }
+
+    @Test fun guardedCheckAndTrialRejectChangedReadbackOrRevocationIncludingDuringPacing() = runTest {
+        for (trial in listOf(true, false)) {
+            for (fault in 0..4) {
+                val rig = Rig(this, load = if (trial) 20 else 80)
+                var valid = true
+                val request = if (trial) InnodigymP1Action.StartAt(20) { valid } else checkLoad(80) { valid }
+                rig.guarded.send(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST)
+                rig.read = {
+                    when (fault) {
+                        0 -> rig.sample().copy(loadFieldsRaw = listOf(rig.load, 30, 49, 49))
+                        1 -> rig.sample().copy(loadFieldsRaw = listOf(30, 30, 49, 49))
+                        2 -> rig.sample().copy(secondModeRaw = InnodigymP1Mode.Speed.code)
+                        3 -> rig.sample().also { valid = false }
+                        else -> rig.sample()
+                    }
+                }
+                rig.send(request)
+                if (fault == 4) {
+                    advanceTimeBy(299)
+                    valid = false
+                    advanceTimeBy(2)
+                }
+                assertTrue(rig.starts.isEmpty())
+                assertTrue(rig.configurations.isEmpty())
+                assertFalse(rig.latest.setArmed)
+                assertEquals(request, rig.latest.processed)
+                rig.finish()
+            }
+        }
+    }
+
+    @Test fun stopPreemptsGuardedTrialAndCheckDuringReadOrPacingWithoutArming() = runTest {
+        for (trial in listOf(true, false)) {
+            for (inRead in listOf(true, false)) {
+                val rig = Rig(this, load = if (trial) 20 else 80)
+                rig.guarded.send(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST)
+                var stalled = inRead
+                rig.read = {
+                    if (stalled) {
+                        stalled = false
+                        awaitCancellation()
+                    }
+                    rig.sample()
+                }
+                val request = if (trial) InnodigymP1Action.StartAt(20) { true } else checkLoad(80)
+                rig.send(request)
+                advanceTimeBy(50)
+                rig.send(stop)
+                assertTrue(rig.starts.isEmpty())
+                assertTrue(rig.configurations.isEmpty())
+                assertEquals(listOf(50L), rig.stops)
+                assertEquals(if (trial) stop else request, rig.latest.processed)
+                assertFalse(rig.latest.setArmed)
+                rig.finish()
+            }
+        }
     }
 
     @Test fun wristStopReportsTerminalStopAfterReleaseAndAllowsAnotherSet() = runTest {

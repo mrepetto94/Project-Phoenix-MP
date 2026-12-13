@@ -61,9 +61,10 @@ class P1WristTest {
         val commands = wrist.begin()
         assertFalse(report())
         assertTrue(wrist.probe.checking)
-        wrist.probe.physicalReady = true
-        wrist.trial(trial)
-        assertEquals(trial, commands.tryReceive().getOrThrow())
+        assertTrue(wrist.phoneCheckStart(wrist.checkRevision))
+        val check = assertIs<InnodigymP1Action.StartAt>(commands.tryReceive().getOrThrow())
+        assertEquals(20, check.expectedRawLoad)
+        assertTrue(check.valid!!.invoke())
         assertFalse(report(running = true))
         return commands
     }
@@ -153,18 +154,19 @@ class P1WristTest {
         assertFalse(wrist.pauseForWatch())
     }
 
-    @Test fun watchCannotStartOrBypassThePhonePreflight() {
+    @Test fun workoutCannotStartOrBypassTheLiveCheck() {
         wrist.enable()
         val commands = wrist.begin()
         assertFalse(report())
         assertEquals("0", state()["canStart"])
         assertFalse(send("start", "kg" to "2"))
         assertFalse(send("load", "kg" to "8"))
-        wrist.trial(trial)
+        assertFalse(wrist.phoneCheckStart("old-revision"))
         assertTrue(commands.tryReceive().isFailure)
-        wrist.probe.physicalReady = true
-        wrist.trial(trial)
-        assertEquals(trial, commands.tryReceive().getOrThrow())
+        assertTrue(wrist.phoneCheckStart(wrist.checkRevision))
+        val check = assertIs<InnodigymP1Action.StartAt>(commands.tryReceive().getOrThrow())
+        assertEquals(20, check.expectedRawLoad)
+        assertTrue(check.valid!!.invoke())
         assertFalse(report(running = true))
         assertEquals("1", state()["canStop"])
         assertFalse(report(processed = trial))
@@ -174,7 +176,7 @@ class P1WristTest {
         assertTrue(saved.isEmpty())
     }
 
-    @Test fun wristStopReleasesTheTrialButCannotBypassPhoneVerification() {
+    @Test fun unattestedWristStopReleasesButCannotUnlockControls() {
         val commands = beginTrial()
         assertTrue(send("stop"))
         assertEquals(stop, commands.tryReceive().getOrThrow())
@@ -184,6 +186,58 @@ class P1WristTest {
         assertFalse(send("prepare", "kg" to "2"))
         assertFalse(send("start", "kg" to "2"))
         assertTrue(commands.tryReceive().isFailure)
+    }
+
+    @Test fun eligibilityTracksRealCableReadbackAndNeverCarriesAcrossChecks() {
+        wrist.enable()
+        val commands = wrist.begin()
+        report(kg = 8)
+        assertTrue(wrist.canCheckLoad)
+        assertFalse(wrist.canCheckStart)
+        assertFalse(send("checkLoad", "kg" to "2"))
+        assertFalse(send("checkStart"))
+        val old = wrist.checkRevision
+        assertTrue(wrist.phoneCheckLoad(old))
+        val write = assertIs<InnodigymP1Action.Configure>(commands.tryReceive().getOrThrow())
+        assertTrue(write.checkOnly && write.valid!!.invoke())
+        report(kg = 2, otherKg = 8, processed = write)
+        assertFalse(wrist.canCheckStart)
+        report()
+        assertFalse(wrist.phoneCheckStart(old))
+        assertFalse(send("checkStart", "kg" to "2"))
+        assertFalse(send("checkStart", origin = "live"))
+        clock += 1301.milliseconds
+        assertFalse(wrist.phoneCheckStart(wrist.checkRevision))
+        assertTrue(commands.tryReceive().isFailure)
+    }
+
+    @Test fun onlyAFreshNativeStopAfterActiveReadbackProvesTheCheck() {
+        wrist.enable()
+        val commands = wrist.begin()
+        report()
+        assertTrue(send("checkStart"))
+        val check = assertIs<InnodigymP1Action.StartAt>(commands.tryReceive().getOrThrow())
+        val beforeRunning = state().getValue("token")
+        report(running = true)
+        assertTrue(wrist.checkRunning)
+        assertNotEquals(beforeRunning, state()["token"])
+        assertTrue(send("stop", "verifiedPress" to "1", token = beforeRunning))
+        assertEquals(stop, commands.tryReceive().getOrThrow())
+        assertFalse(check.valid!!.invoke())
+        assertFalse(report(armed = true, processed = check))
+        assertFalse(wrist.armed)
+        assertFalse(wrist.probe.physicalReady)
+        // The previous attempt's cable counts still have to settle.
+        assertFalse(send("checkStart"))
+        clock += 6.seconds
+        report()
+        assertTrue(send("checkStart"))
+        val second = assertIs<InnodigymP1Action.StartAt>(commands.tryReceive().getOrThrow())
+        report(running = true)
+        assertTrue(send("stop", "verifiedPress" to "1", origin = "live"))
+        assertEquals(stop, commands.tryReceive().getOrThrow())
+        assertFalse(report(armed = true, processed = second))
+        assertFalse(wrist.armed)
     }
 
     @Test fun aFreshReportAndASeparateConfirmationAreRequiredWithinEightSeconds() {

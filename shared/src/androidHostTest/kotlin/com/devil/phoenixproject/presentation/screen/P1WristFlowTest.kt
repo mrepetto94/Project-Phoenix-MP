@@ -61,6 +61,11 @@ class P1WristFlowTest {
             check(connected) { "simulated disconnect" }
             when {
                 bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST) -> notifications.send(telemetry())
+                bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 20)) -> {
+                    check(!moving)
+                    writes += "load 2"
+                    deciKg = 20
+                }
                 bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 60)) -> {
                     check(!moving)
                     writes += "load 6"
@@ -159,8 +164,7 @@ class P1WristFlowTest {
             advance(600)
             assertTrue(wrist.preflight)
             assertTrue(radio.writes.isEmpty())
-            wrist.probe.physicalReady = true
-            wrist.trial(InnodigymP1Action.StartAt(20))
+            assertTrue(wrist.phoneCheckStart(wrist.checkRevision))
             advance(1_500)
             assertTrue(wrist.machine?.runningConfirmed == true)
             assertTrue(wrist.stop())
@@ -222,6 +226,70 @@ class P1WristFlowTest {
             actions.close()
             job.join()
         }
+    }
+
+    @Test fun onlyADeliberateLiveWatchStopAndConfirmedReleaseUnlockTheSquat() = runTest {
+        val plan = P1Day("2026-12-13", "squat", "Squat", listOf(180, 0).map {
+            P1Prescription("Belt squat", 10, null, it, rir = "2")
+        })
+        val f = Flow(this, plan)
+        f.radio.setAtPanel(8)
+        f.advance(900)
+        assertTrue(f.radio.writes.isEmpty())
+        assertEquals("8", f.state()["kg"])
+        assertEquals("1", f.state()["canCheckLoad"])
+        assertFalse(f.tap("checkStart"))
+        assertFalse(f.tap("checkLoad", live = true))
+        assertTrue(f.tap("checkLoad"))
+        f.advance(1500)
+        assertEquals(listOf("load 2"), f.radio.writes)
+        assertEquals("2", f.state()["kg"])
+        assertEquals("1", f.state()["canCheckStart"])
+        assertTrue(f.tap("checkStart"))
+        assertFalse(f.tap("checkStart"))
+        f.advance(1500)
+        assertEquals("1", f.state()["checkRunning"])
+        assertFalse(f.tap("start", "kg" to "2"))
+        // Only the authenticated phone bridge may stamp this after a fresh Stop.
+        assertTrue(f.tap("stop", "verifiedPress" to "1"))
+        assertFalse(f.wrist.armed)
+        f.advance(1500)
+        assertTrue(f.wrist.armed)
+        assertTrue(f.day.owner.log.sets.isEmpty())
+        assertTrue(f.wrist.pauseForWatch())
+        for (kg in listOf(6, 8)) {
+            assertTrue(f.tap("load", "kg" to kg.toString()))
+            f.advance(1500)
+            assertTrue(f.tap("start", "kg" to kg.toString()))
+            f.advance(1500)
+            f.tenRepsAndStop("2")
+            if (kg == 6) f.advance(180_000)
+        }
+        assertEquals("done", f.state()["phase"])
+        assertEquals(listOf(10, 10), f.day.owner.log.sets.map { it.reps })
+        assertEquals(listOf("load 2", "start 2", "stop", "load 6", "start 6", "stop",
+            "load 8", "start 8", "stop"), f.radio.writes)
+        f.finish()
+    }
+
+    @Test fun staleAndInterruptedWatchChecksNeverArmOrRestart() = runTest {
+        val f = Flow(this)
+        f.advance(600)
+        assertTrue(f.tap("checkStart"))
+        f.watch(false)
+        f.watch(true)
+        f.advance(1500)
+        assertTrue(f.radio.writes.isEmpty())
+        assertFalse(f.wrist.probe.physicalReady)
+        assertTrue(f.tap("checkStart"))
+        f.advance(12_000)
+        assertFalse(f.wrist.armed)
+        assertFalse(f.wrist.probe.physicalReady)
+        assertTrue(f.wrist.probe.checkFailed)
+        assertEquals(listOf("start 2", "stop"), f.radio.writes)
+        f.advance(5000)
+        assertEquals(listOf("start 2", "stop"), f.radio.writes)
+        f.finish()
     }
 
     @Test fun lockedPhoneProjectsNextPrescriptionWithoutWaitingForAUiFrame() = runTest {
