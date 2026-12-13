@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.BarChart
 import com.devil.phoenixproject.data.ble.InnodigymP1Routine
+import projectphoenix.shared.generated.resources.action_preview
 import projectphoenix.shared.generated.resources.p1_free
 import projectphoenix.shared.generated.resources.routines_more_options
 import projectphoenix.shared.generated.resources.nav_choose_workout
@@ -314,16 +315,24 @@ internal fun HomeLaunchPad(
         }
 
         if (connect != null && choices.isNotEmpty()) {
+            val plan = remember(picked) { picked?.let { InnodigymP1Routine.from(it) } }
             val title = picked?.name ?: stringResource(Res.string.p1_free)
-            val detail = if (picked == null) stringResource(Res.string.nav_choose_workout) else {
+            val detail = if (picked == null || plan == null) stringResource(Res.string.nav_choose_workout) else {
                 val count = picked.exercises.size
                 val exercises = if (count == 1) stringResource(Res.string.exercise_count_one)
                     else stringResource(Res.string.exercise_count_other, count)
-                val sets = remember(picked) { InnodigymP1Routine.from(picked).sets.size }
-                exercises + " · " + stringResource(Res.string.routine_overview_sets_count, sets)
+                val sets = if (plan.sets.size == 1) stringResource(Res.string.home_recent_activity_one_set)
+                    else stringResource(Res.string.routine_overview_sets_count, plan.sets.size)
+                exercises + " • " + sets
             }
             PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
                 HomeDisclosure(title, detail, choosing) { choosing = !choosing }
+                if (!choosing && plan != null && plan.sets.isNotEmpty()) {
+                    var preview by remember(pickedId) { mutableStateOf(false) }
+                    HomeSeparator()
+                    HomeDisclosure(stringResource(Res.string.action_preview), null, preview) { preview = !preview }
+                    if (preview) P1RoutinePreview(plan)
+                }
                 if (choosing) {
                     for (choice in listOf(null) + choices) {
                         HomeSeparator()

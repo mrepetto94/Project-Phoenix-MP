@@ -14,17 +14,48 @@ echo manifest > "$manifest"
 git add .
 key() { scripts/p1-framework-key.sh cached; }
 original=$(key)
-test "$original" != "$(scripts/p1-framework-key.sh full)"
-test "$original" != "$(scripts/p1-framework-key.sh preview)"
-test "$original" != "$(P1_TOOLCHAIN=other key)"
+[[ "$original" =~ ^[0-9a-f]{64}$ ]]
+for mode in full preview; do
+  alternate=$(scripts/p1-framework-key.sh "$mode")
+  test "$original" != "$alternate"
+done
+alternate=$(P1_TOOLCHAIN=other key)
+test "$original" != "$alternate"
+if P1_TOOLCHAIN='' key >/dev/null 2>&1; then exit 1; fi
+if scripts/p1-framework-key.sh other >/dev/null 2>&1; then exit 1; fi
+
+# Simulate an unavailable Git index and a broken digest provider. Both must
+# fail before a fragment or partial hash can be published as a cache key.
+mkdir -p broken
+printf '#!/bin/sh\nexit 1\n' > broken/git
+chmod +x broken/git
+if PATH="$PWD/broken:$PATH" key > result 2>/dev/null; then exit 1; fi
+test ! -s result
+rm broken/git
+printf '#!/bin/sh\ncat >/dev/null\necho bad-hash\n' > broken/openssl
+chmod +x broken/openssl
+if PATH="$PWD/broken:$PATH" key > result 2>/dev/null; then exit 1; fi
+test ! -s result
+rm result
+
 touch iosApp/Screen.swift shared/src/commonTest/Test.kt
+for dir in shared/src/{androidMain,tvosMain,iosSimulatorArm64Main} \
+    third_party/kable-core-{android-patched,tvos}/src; do
+  mkdir -p "$dir"
+  touch "$dir/Platform.kt"
+done
 git add .
 test "$original" = "$(key)"
-for file in shared/App.kt shared/image.png gradle.properties "$manifest" scripts/p1-framework.sh; do
+for file in shared/src/{commonMain,phoneMain,iosMain,iosArm64Main,appleDarwinMain}/App.kt \
+    shared/src/commonMain/composeResources/{values/strings.xml,drawable/image.png,files/help.md} \
+    shared/src/commonMain/sqldelight/Database.sq shared/build.gradle.kts \
+    gradle/libs.versions.toml gradle.properties "$manifest" scripts/p1-framework.sh; do
   before=$(key)
+  mkdir -p "$(dirname "$file")"
   echo '# changed' >> "$file"
   git add "$file"
-  test "$before" != "$(key)"
+  after=$(key)
+  test "$before" != "$after"
 done
 cat > gradlew <<'STUB'
 #!/usr/bin/env bash

@@ -31,11 +31,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -51,6 +54,7 @@ import com.devil.phoenixproject.data.ble.InnodigymP1Mode
 import com.devil.phoenixproject.data.ble.InnodigymP1Reps
 import com.devil.phoenixproject.data.ble.InnodigymP1Count
 import com.devil.phoenixproject.data.ble.InnodigymP1Routine
+import com.devil.phoenixproject.data.ble.InnodigymP1Set
 import com.devil.phoenixproject.domain.model.ConnectionState
 import com.devil.phoenixproject.domain.model.Routine
 import com.devil.phoenixproject.presentation.components.PhoenixActionShape
@@ -112,6 +116,11 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
     var pending by remember(attempt) { mutableStateOf<InnodigymP1Action?>(null) }
     var count by remember(attempt) { mutableStateOf<InnodigymP1Count?>(null) }
     var stoppedAt by remember(attempt) { mutableStateOf<kotlin.time.TimeMark?>(null) }
+    // Capture ownership at the start of a physical effort, including free training.
+    // A null routine alone cannot distinguish free training from a cleared result.
+    val session by rememberUpdatedState(remember(attempt, routine) { Any() })
+    val activePlan by rememberUpdatedState(progress)
+    var resultOwner by remember { mutableStateOf<Any?>(null) }
     var resultPlan by remember(attempt) { mutableStateOf<InnodigymP1Routine?>(null) }
     var extendedTrial by remember(attempt) { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
@@ -129,7 +138,8 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         val tracker = InnodigymP1Reps()
         val result = service.control(actions) { state ->
             if (state.mayBeRunning && machine?.mayBeRunning != true) {
-                resultPlan = progress
+                resultOwner = session
+                resultPlan = activePlan
                 stoppedAt = null
                 extendedTrial = (pending as? InnodigymP1Action.StartAt)?.extended == true
             }
@@ -208,23 +218,8 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
             return@PhoenixModalDialogFrame
         }
 
-        if (set != null && !choosing && !state.mayBeRunning && state.canConfigure) {
-            Text(
-                set.exerciseName,
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
-            val target = when {
-                set.durationSeconds != null -> stringResource(Res.string.hud_seconds_short, set.durationSeconds)
-                set.reps != null -> stringResource(Res.string.label_reps) + " " + set.reps
-                else -> stringResource(Res.string.label_amrap)
-            }
-            Text(
-                stringResource(Res.string.rest_set_of, set.setNumber, set.setCount) + " • " + target,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (set.isWarmup) Text(stringResource(Res.string.hud_warmup_label))
+        if (set != null && !choosing && !state.mayBeRunning && state.canConfigure && plan.restSeconds == 0) {
+            P1SetTitle(set)
         }
         val telemetry = state.telemetry
         val liveMode = InnodigymP1Mode.entries.find { it.code == telemetry.modeRaw }
@@ -248,7 +243,11 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         } else {
             Text(stringResource(Res.string.p1_control_failed), color = MaterialTheme.colorScheme.error)
         }
-        count?.let { reps ->
+        val showCount = state.mayBeRunning || (
+            !choosing && resultOwner === session &&
+                (if (plan == null) resultPlan == null else plan.ownsP1Count(resultPlan))
+            )
+        count?.takeIf { showCount }?.let { reps ->
             val label = when {
                 !reps.valid -> stringResource(Res.string.p1_unverified)
                 reps.first == reps.second -> stringResource(Res.string.recovery_reps_count, reps.first)
@@ -314,13 +313,7 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 return@PhoenixModalDialogFrame
             }
             if (plan.restSeconds > 0) {
-                Text(
-                    stringResource(Res.string.rest_seconds_remaining, remaining),
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.displaySmall,
-                )
-                PhoenixButton(stringResource(Res.string.rest_skip), { progress = plan.finishRest() }, Modifier.fillMaxWidth())
+                P1RestContent(set, remaining) { progress = plan.finishRest() }
                 routinePicker()
                 return@PhoenixModalDialogFrame
             }
@@ -348,6 +341,69 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         }
         routinePicker()
     }
+}
+
+/** A completed set may still be accumulating reports during its own recovery.
+ * Advancing to a new set or choosing another routine retires its count. */
+internal fun InnodigymP1Routine.ownsP1Count(source: InnodigymP1Routine?): Boolean =
+    this === source ||
+        (source != null && restSeconds > 0 && sets === source.sets && index == source.index + 1)
+
+@Composable
+private fun P1SetTitle(set: InnodigymP1Set) {
+    Text(
+        set.exerciseName,
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleLarge,
+    )
+    val target = when {
+        set.durationSeconds != null -> stringResource(Res.string.hud_seconds_short, set.durationSeconds)
+        set.reps != null -> stringResource(Res.string.label_reps) + " " + set.reps
+        else -> stringResource(Res.string.label_amrap)
+    }
+    Text(
+        stringResource(Res.string.rest_set_of, set.setNumber, set.setCount) + " • " + target,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (set.isWarmup) Text(stringResource(Res.string.hud_warmup_label))
+}
+
+@Composable
+internal fun P1RestContent(next: InnodigymP1Set, remaining: Int, onSkip: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val description = stringResource(Res.string.rest_seconds_remaining, remaining)
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = Spacing.small),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(Res.string.rest_time),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+        )
+        Text(
+            formatRestTime(remaining),
+            modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+            color = colors.primary,
+        )
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .background(colors.surfaceContainerHigh, MaterialTheme.shapes.medium)
+            .padding(Spacing.medium),
+        verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
+    ) {
+        Text(
+            stringResource(Res.string.workout_next_set),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.primary,
+        )
+        P1SetTitle(next)
+        if (next.isBodyweight) Text(stringResource(Res.string.label_bodyweight))
+    }
+    PhoenixButton(stringResource(Res.string.rest_skip), onSkip, Modifier.fillMaxWidth())
 }
 
 private fun InnodigymP1ControlState.matches(mode: InnodigymP1Mode, raw: Int): Boolean =

@@ -779,7 +779,7 @@ fun RestTimerCard(
 /**
  * Formats rest time in seconds to MM:SS format
  */
-private fun formatRestTime(seconds: Int): String {
+internal fun formatRestTime(seconds: Int): String {
     val safeSeconds = seconds.coerceAtLeast(0)
     val minutes = safeSeconds / 60
     val remainingSeconds = safeSeconds % 60

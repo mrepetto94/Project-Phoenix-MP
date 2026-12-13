@@ -4,9 +4,17 @@ on:
   push:
     branches: [innodigym-p1-ios-device-build]
     paths-ignore:
-      - '**/*.md'
+      - '*.md'
       - 'docs/**'
+      - 'androidApp/src/**'
+      - 'tvosApp/**'
+      - 'shared-tvos/src/**'
       - 'shared/src/*Test/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/tvosMain/**'
+      - 'shared/src/iosSimulatorArm64Main/**'
+      - 'third_party/kable-core-android-patched/src/**'
+      - 'third_party/kable-core-tvos/src/**'
   workflow_dispatch:
     inputs:
       mode:
@@ -44,8 +52,14 @@ jobs:
             "[p1-full]"*) mode=full ;;
             "[p1-preview]"*) mode=preview ;;
           esac
-          export P1_TOOLCHAIN="zulu17-$(xcodebuild -version)-$(xcrun --sdk iphoneos --show-sdk-version)"
-          echo "digest=$(scripts/p1-framework-key.sh "$mode")" >> "$GITHUB_OUTPUT"
+          # Assign first so a failed command cannot silently publish an empty cache key.
+          xcode=$(xcodebuild -version)
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          test -n "$xcode"
+          test -n "$sdk"
+          digest=$(P1_TOOLCHAIN="zulu17-$xcode-$sdk" scripts/p1-framework-key.sh "$mode")
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "Device framework mode: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Reuse an identical iOS framework and matching resources
@@ -106,7 +120,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122911' "$packaged_app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122912' "$packaged_app/Info.plist"
           chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact

@@ -66,11 +66,59 @@ class GlassPhoneRenderTest {
         rule.onNodeWithText("Upper A").performClick()
         rule.onNodeWithText("2 serie", substring = true).assertIsDisplayed()
         rule.saveScreen("glass-routine.png")
+        rule.onNodeWithText("Anteprima").performClick()
+        rule.onNodeWithText("Serie 1 • 10 rip. • 6 kg per cavo • 60s recupero").assertIsDisplayed()
+        rule.onNodeWithText("Serie 2 • 8 rip. • 6 kg per cavo").assertIsDisplayed()
+        rule.saveScreen("glass-routine-preview.png")
+        rule.onNodeWithText("Anteprima").performClick()
+        rule.onNodeWithText("10 rip.", substring = true).assertDoesNotExist()
         assertEquals(0, selections.size)
         rule.onNodeWithText("Connetti P1 Max").performClick()
         assertEquals(listOf<String?>("sample"), selections)
         rule.onNodeWithText("Altre opzioni").performClick()
         rule.onNodeWithText("Cicli").assertIsDisplayed()
+    }
+
+    @Test fun previewCombinesOnlyConsecutiveIdenticalSets() {
+        val first = InnodigymP1Set(
+            exerciseName = "Row", setNumber = 1, setCount = 4, reps = 10, durationSeconds = null,
+            restSeconds = 60, isBodyweight = false, isWarmup = false, prescribedKg = 6f, kg = 6,
+        )
+        val second = first.copy(setNumber = 2)
+        val press = first.copy(exerciseName = "Press")
+        assertEquals(listOf(0..1), previewSetRuns(listOf(first, second)))
+        assertEquals(listOf(0..0, 1..1, 2..2), previewSetRuns(listOf(first, press, second)))
+        for (changed in listOf(
+            second.copy(reps = 8), second.copy(restSeconds = 90), second.copy(isWarmup = true),
+            second.copy(kg = 7), second.copy(setNumber = 1),
+        )) {
+            assertEquals(listOf(0..0, 1..1), previewSetRuns(listOf(first, changed)))
+        }
+    }
+
+    @Test @Config(qualifiers = "de-w360dp-h640dp-xhdpi")
+    fun previewLargeTextShowsBodyweightAndUnsupportedLoad() {
+        val exercise = RoutineExercise(
+            id = "row", exercise = Exercise("Rudern", "Back", equipment = "HANDLES"),
+            orderIndex = 0, weightPerCableKg = 6.5f, setReps = listOf(8, 8, 8),
+        )
+        val plank = exercise.copy(
+            id = "plank", exercise = Exercise("Plank", "Core", isBodyweightOverride = true),
+            orderIndex = 1, setReps = listOf(10), duration = 25,
+        )
+        val plan = InnodigymP1Routine.from(Routine("r", "Demo", exercises = listOf(exercise, plank), createdAt = 0))
+        rule.setScreen(ThemeMode.LIGHT, 1.3f) {
+            PhoenixScreenBackground {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding)) {
+                    P1RoutinePreview(plan)
+                }
+            }
+        }
+        rule.saveScreen("glass-routine-preview-large.png")
+        rule.onNodeWithText("3 Sätze × 8 Wdh.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Zulässige Last für diesen Satz wählen.").assertIsDisplayed()
+        rule.onNodeWithText("25s • Körpergewicht").assertIsDisplayed()
+        rule.onNodeWithText("kg pro Kabel", substring = true).assertDoesNotExist()
     }
 
     @Test fun lightHome() = home(ThemeMode.LIGHT, "glass-light")
