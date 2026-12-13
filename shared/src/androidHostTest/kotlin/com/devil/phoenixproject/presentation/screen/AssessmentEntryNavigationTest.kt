@@ -137,7 +137,8 @@ class AssessmentEntryNavigationTest {
     private fun openProgress() {
         rule.runOnIdle { nav.navigate(NavigationRoutes.Analytics.route) }
         rule.waitForIdle()
-        rule.onNodeWithText("Progress").performClick()
+        rule.onNodeWithText("Strength Assessment").assertDoesNotExist()
+        rule.onNodeWithText("Import or assess strength").performClick()
     }
 
     private fun openProgressPicker() {

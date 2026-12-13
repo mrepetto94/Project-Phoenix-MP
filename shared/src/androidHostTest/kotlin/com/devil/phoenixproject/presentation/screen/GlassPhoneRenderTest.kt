@@ -7,6 +7,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,7 +20,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.devil.phoenixproject.data.ble.*
-import com.devil.phoenixproject.domain.model.ConnectionState
 import com.devil.phoenixproject.domain.model.CycleDay
 import com.devil.phoenixproject.domain.model.TrainingCycle
 import com.devil.phoenixproject.domain.model.WorkoutSession
@@ -165,6 +166,42 @@ class GlassPhoneRenderTest {
         assertEquals(listOf<String?>("sample"), selections)
         rule.onNodeWithText("Altre opzioni").performClick()
         rule.onNodeWithText("Cicli").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun tabRoundTripRestoresThePlanIdButNeverReusesARemovedRoutine() {
+        val plan = Routine("pull", "Pull B", createdAt = 0, exercises = listOf(
+            RoutineExercise(
+                id = "row", exercise = Exercise("Row", "Back", equipment = "HANDLES"),
+                orderIndex = 0, weightPerCableKg = 6f, setReps = listOf(10, 8),
+            ),
+        ))
+        val visible = mutableStateOf(true)
+        val choices = mutableStateOf(listOf(plan))
+        val sent = mutableListOf<String?>()
+        rule.setScreen(ThemeMode.LIGHT) {
+            val holder = rememberSaveableStateHolder()
+            if (visible.value) holder.SaveableStateProvider("home") {
+                HomeLaunchPad(
+                    null, 1, null, null, null, {}, {}, "profile", {}, {}, {}, {},
+                    onConnectP1 = { sent.add(it) }, choices = choices.value,
+                )
+            }
+        }
+        rule.onNodeWithText("Allenamento libero").performClick()
+        rule.onNodeWithText("Pull B").performClick()
+        rule.onNodeWithText("Anteprima").assertIsDisplayed()
+        rule.runOnIdle { visible.value = false }
+        rule.runOnIdle {
+            choices.value = listOf(plan.copy(name = "Pull B2"))
+            visible.value = true
+        }
+        rule.onNodeWithText("Pull B2").assertIsDisplayed()
+        assertEquals(emptyList<String?>(), sent)
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        rule.runOnIdle { choices.value = emptyList() }
+        rule.onNodeWithText("Allenamento libero").assertIsDisplayed()
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        rule.runOnIdle { assertEquals(listOf("pull", null), sent) }
     }
 
     @Test fun mostRecentRoutineCanBeChosenOfflineAndConnectStaysWithinReachWhileScrolling() {

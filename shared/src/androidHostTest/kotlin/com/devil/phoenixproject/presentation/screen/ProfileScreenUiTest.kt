@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.devil.phoenixproject.data.repository.ExerciseRepository
 import com.devil.phoenixproject.domain.model.WorkoutSession
@@ -126,13 +127,22 @@ class ProfileScreenUiTest {
         val verticalScrollable = SemanticsMatcher("vertical scrollable") {
             it.config.contains(SemanticsProperties.VerticalScrollAxisRange)
         }
+        fun expand(label: String) {
+            rule.onNode(verticalScrollable).performScrollToNode(hasText(label))
+            rule.onNodeWithText(label).assertIsDisplayed().performClick()
+        }
+        rule.onNodeWithText("Exercise Insights").assertDoesNotExist()
+        expand("Exercise history and achievements")
+        rule.onNode(verticalScrollable).performScrollToNode(hasText("Exercise Insights"))
         rule.onNodeWithText("Exercise Insights").assertIsDisplayed()
         rule.onNode(verticalScrollable).performScrollToNode(hasTestTag(TestTags.ACTION_BADGES))
         rule.onNodeWithTag(TestTags.ACTION_BADGES).assertIsDisplayed()
         rule.onNode(verticalScrollable).performScrollToNode(hasText("Equipment Rack"))
         rule.onNodeWithText("Equipment Rack").assertIsDisplayed()
+        expand("Timing, sounds and suggestions")
         rule.onNode(verticalScrollable).performScrollToNode(hasText("Workout beeps"))
         rule.onNodeWithText("Workout beeps").assertIsDisplayed()
+        expand("Lights, velocity and coaching")
         rule.onNode(verticalScrollable).performScrollToNode(hasText("LED"))
         rule.onNodeWithText("LED").assertIsDisplayed()
     }
