@@ -39,8 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon -Pskip.supabase.check=true :shared:compileKotlinIosArm64 :shared:generateComposeResClass :shared:iosArm64ProcessResources
-          ./gradlew --no-daemon -Pskip.supabase.check=true :shared:linkDebugFrameworkIosArm64
-          iosApp/install-xcode-framework.sh debug
+          ./gradlew --no-daemon -Pskip.supabase.check=true :shared:linkReleaseFrameworkIosArm64
+          iosApp/install-xcode-framework.sh release
       - name: Build an unsigned diagnostic app
         run: |
           set -euo pipefail
@@ -51,12 +51,12 @@ jobs:
           xcodebuild build \
             -project iosApp/PhoenixApp/PhoenixApp.xcodeproj \
             -scheme PhoenixApp \
-            -configuration Debug \
+            -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/phoenix-derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             PRODUCT_BUNDLE_IDENTIFIER=com.devil.phoenixproject.p1diagnostics
-          app="$RUNNER_TEMP/phoenix-derived/Build/Products/Debug-iphoneos/PhoenixApp.app"
+          app="$RUNNER_TEMP/phoenix-derived/Build/Products/Release-iphoneos/PhoenixApp.app"
           test -s "$app/PhoenixApp"
           test -d "$app/compose-resources/composeResources"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Phoenix P1 Test' "$app/Info.plist"
@@ -64,7 +64,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122907' "$packaged_app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122908' "$packaged_app/Info.plist"
           chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact

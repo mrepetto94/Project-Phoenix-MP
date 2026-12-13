@@ -79,26 +79,22 @@ class MigrationManagerTest {
     }
 
     @Test
-    fun `startup surface never exposes main before required migration is ready`() {
+    fun `startup shows main immediately when consent and migration are ready`() {
         assertEquals(
             StartupSurface.EULA,
-            startupSurface(false, true, RequiredMigrationState.Ready),
+            startupSurface(false, RequiredMigrationState.Ready),
         )
         assertNotEquals(
             StartupSurface.MAIN,
-            startupSurface(true, true, RequiredMigrationState.Applying),
+            startupSurface(true, RequiredMigrationState.Applying),
         )
         assertEquals(
             StartupSurface.MIGRATION_RETRY,
-            startupSurface(true, true, RequiredMigrationState.Failed("retry")),
-        )
-        assertNotEquals(
-            StartupSurface.MAIN,
-            startupSurface(true, false, RequiredMigrationState.Ready),
+            startupSurface(true, RequiredMigrationState.Failed("retry")),
         )
         assertEquals(
             StartupSurface.MAIN,
-            startupSurface(true, true, RequiredMigrationState.Ready),
+            startupSurface(true, RequiredMigrationState.Ready),
         )
     }
 

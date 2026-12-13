@@ -21,6 +21,8 @@ import com.devil.phoenixproject.presentation.viewmodel.ThemeViewModel
 import com.devil.phoenixproject.ui.theme.applyPlatformNightMode
 import kotlinx.coroutines.Dispatchers
 import org.koin.mp.KoinPlatform
+import platform.Foundation.NSLog
+import kotlin.time.TimeSource
 
 private data class IosAppDependencies(
     val mainViewModel: MainViewModel,
@@ -42,6 +44,11 @@ internal fun IosAppHost() {
         mutableStateOf<StartupDependencyResolution<IosAppDependencies>?>(null)
     }
     LaunchedEffect(retryAttempt) {
+        val start = TimeSource.Monotonic.markNow()
+        @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+        fun mark(stage: String) {
+            NSLog("PhoenixStartup $stage elapsedMs=${start.elapsedNow().inWholeMilliseconds}")
+        }
         resolution = prepareAppHostDependencies(
             resolveStartupOnly = {
                 val koin = KoinPlatform.getKoin()
@@ -50,8 +57,10 @@ internal fun IosAppHost() {
                 IosStartupDependencies(migrationManager = koin.get())
             },
             prepareRequired = { startup ->
+                mark("storageReady")
                 startup.migrationManager.runRequiredMigrations()
                 startup.migrationManager.awaitRequiredMigrations()
+                mark("migrationsReady")
             },
             resolveFeatures = { startup ->
                 val koin = KoinPlatform.getKoin()
@@ -62,7 +71,7 @@ internal fun IosAppHost() {
                     exerciseRepository = koin.get(),
                     syncTriggerManager = koin.get(),
                     migrationManager = startup.migrationManager,
-                )
+                ).also { mark("featuresReady") }
             },
             // Opening the database (schema heal) and the required migrations are
             // blocking work; keep them off the main thread while the splash draws.

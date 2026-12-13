@@ -23,11 +23,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,11 +63,9 @@ import com.devil.phoenixproject.util.rethrowIfCancellation
 import com.devil.phoenixproject.data.media.ExerciseMediaReconciler
 import com.devil.phoenixproject.data.media.ExerciseMediaSessionRegistry
 import com.devil.phoenixproject.util.shareDatabaseFiles
-import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -93,7 +89,6 @@ import projectphoenix.shared.generated.resources.startup_initialization_failed_m
 import projectphoenix.shared.generated.resources.startup_share_diagnostics
 import projectphoenix.shared.generated.resources.startup_share_diagnostics_failed
 
-private const val LAUNCH_SPLASH_DURATION_MS = 2_500L
 private const val SUPPORT_EMAIL = "support@phoenix-portal.com"
 private val DUAL_DATABASES_DIAGNOSTIC_CODE = "DB_${DatabaseMigrationFailureCode.DUAL_DATABASES.name}"
 
@@ -101,12 +96,11 @@ internal enum class StartupSurface { EULA, SPLASH, MIGRATION_RETRY, MAIN }
 
 internal fun startupSurface(
     eulaAccepted: Boolean,
-    splashCompleted: Boolean,
     migrationState: RequiredMigrationState,
 ): StartupSurface = when {
     !eulaAccepted -> StartupSurface.EULA
     migrationState is RequiredMigrationState.Failed -> StartupSurface.MIGRATION_RETRY
-    migrationState != RequiredMigrationState.Ready || !splashCompleted -> StartupSurface.SPLASH
+    migrationState != RequiredMigrationState.Ready -> StartupSurface.SPLASH
     else -> StartupSurface.MAIN
 }
 
@@ -443,33 +437,6 @@ fun AppContent(
     val dynamicColorAvailable = isDynamicColorAvailable()
     val scope = rememberCoroutineScope()
 
-    var launchSplashCompleted by rememberSaveable { mutableStateOf(false) }
-    var launchSplashStartedAtMillis by rememberSaveable { mutableLongStateOf(0L) }
-
-    LaunchedEffect(eulaAccepted, launchSplashCompleted, launchSplashStartedAtMillis) {
-        if (!eulaAccepted) {
-            launchSplashCompleted = false
-            launchSplashStartedAtMillis = 0L
-            return@LaunchedEffect
-        }
-
-        if (launchSplashCompleted) {
-            return@LaunchedEffect
-        }
-
-        val now = Clock.System.now().toEpochMilliseconds()
-        if (launchSplashStartedAtMillis == 0L) {
-            launchSplashStartedAtMillis = now
-        }
-
-        val elapsed = (now - launchSplashStartedAtMillis).coerceAtLeast(0L)
-        val remaining = (LAUNCH_SPLASH_DURATION_MS - elapsed).coerceAtLeast(0L)
-
-        delay(remaining)
-        launchSplashCompleted = true
-        launchSplashStartedAtMillis = 0L
-    }
-
     // Startup succeeded, so a database export made from the failure screen is no longer needed.
     LaunchedEffect(Unit) {
         withContext(Dispatchers.Default) { deleteDatabaseExportArchive() }
@@ -497,7 +464,7 @@ fun AppContent(
     AppLifecycleObserver(syncTriggerManager, migrationManager, mainViewModel.garminSessionController)
 
     PhoenixTheme(themeMode = themeMode, dynamicColorEnabled = dynamicColorEnabled) {
-        val currentSurface = startupSurface(eulaAccepted, launchSplashCompleted, migrationState)
+        val currentSurface = startupSurface(eulaAccepted, migrationState)
         if (currentSurface != StartupSurface.SPLASH) {
             ApplyStatusBarAppearance(
                 isDark = resolveUseDarkColors(
