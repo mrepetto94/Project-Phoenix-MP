@@ -41,7 +41,9 @@ class P1WristTest {
                      origin: String = if (action == "prepare" || action == "confirm") "live" else "native"): Boolean {
         val fields = mapOf("action" to action, "id" to id, "token" to token, "origin" to origin) +
             (if (origin == "native") mapOf("heartbeat" to "pulse") else emptyMap()) + extras
-        return wrist.receive(fields) { saved += it }
+        val budget = if (origin == "native" && action in setOf("checkStart", "checkLoad", "start", "load"))
+            mapOf("budgetMs" to "1400") else emptyMap()
+        return wrist.receive(budget + fields) { saved += it }
     }
 
     private fun report(
@@ -186,6 +188,19 @@ class P1WristTest {
         assertFalse(send("prepare", "kg" to "2"))
         assertFalse(send("start", "kg" to "2"))
         assertTrue(commands.tryReceive().isFailure)
+    }
+
+    @Test fun delayedNativeIntentCannotUseAnotherFullTimeoutAtTheBluetoothWriter() {
+        wrist.enable()
+        val commands = wrist.begin()
+        report()
+        assertFalse(send("checkStart", "budgetMs" to "0"))
+        assertFalse(send("checkStart", "budgetMs" to "1401"))
+        assertTrue(send("checkStart", "budgetMs" to "450"))
+        val request = assertIs<InnodigymP1Action.StartAt>(commands.tryReceive().getOrThrow())
+        assertTrue(request.valid!!.invoke())
+        clock += 451.milliseconds
+        assertFalse(request.valid!!.invoke())
     }
 
     @Test fun eligibilityTracksRealCableReadbackAndNeverCarriesAcrossChecks() {

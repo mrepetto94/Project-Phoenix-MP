@@ -189,6 +189,17 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         // Emergency Stop does not need a current grant. Only a press from a
         // Watch that saw this running trial can count toward verification.
         var command = fields
+        if ["checkLoad", "checkStart", "load", "start"].contains(action) {
+            // The originating Watch abandons an unanswered command after 2 s.
+            // Bound the entire path from the last phone-issued pulse, including
+            // transit and the final paced BLE write. Stop is never delayed.
+            guard let pulse = pulses.first(where: { $0.key == fields["heartbeat"] }) else { return false }
+            let elapsed = -pulse.issued.timeIntervalSinceNow
+            guard (0.0..<1.95).contains(elapsed) else { return false }
+            let remaining = 1950 - Int((elapsed * 1000).rounded(.up))
+            guard remaining > 0 else { return false }
+            command["budgetMs"] = String(min(remaining, 1400))
+        }
         if action == "stop", checkRunning, fresh(updated),
            let pulse = pulses.first(where: { $0.key == fields["heartbeat"] }),
            pulse.checkRunning, fresh(pulse.issued), pulse.token == snapshot["token"],

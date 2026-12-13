@@ -83,9 +83,14 @@ final class Simulation: NSObject {
     func verification() async {
         current = ["phase": "busy", "token": "prepare", "armed": "0", "preflight": "1",
                    "kg": "8", "canCheckLoad": "1", "canCheckStart": "0", "canStop": "0"]
+        let stale = await send()
+        try? await Task.sleep(for: .milliseconds(2050))
+        publish()
+        check(await send(request(stale, "checkLoad"))["accepted"] == "0", "Delayed checkLoad still accepted")
         let setup = await send()
         check(await send(request(setup, "checkStart"))["accepted"] == "0", "Started before preparation")
         check(await send(request(setup, "checkLoad"))["accepted"] == "1", "Preparation rejected")
+        check((1...1400).contains(Int(sent.last?["budgetMs"] ?? "") ?? 0), "Missing writer deadline")
         current["canCheckLoad"] = "0"
         current["canCheckStart"] = "1"
         current["token"] = "ready"

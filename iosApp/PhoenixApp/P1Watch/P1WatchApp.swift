@@ -97,7 +97,9 @@ private struct P1Wrist: View {
             link.foreground(visible)
             guard visible else { return }
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                // Poll a little faster only while awaiting the active cue.
+                let waiting = link.state["preflight"] == "1" && link.canStop && !link.state.checkRunning
+                do { try await Task.sleep(for: .milliseconds(waiting ? 250 : 1000)) } catch { return }
                 link.tick()
             }
         }
@@ -118,6 +120,7 @@ private struct StopCheck: View {
             Text("Ora premi Stop").font(.headline)
         } else if link.canStop || link.pending != nil {
             ProgressView()
+            if link.canStop { Text("Attendi la vibrazione").font(.footnote) }
         } else if snapshot.allows("checkLoad") {
             Text("Verifica Stop").font(.headline)
             Button("Imposta 2 kg") {

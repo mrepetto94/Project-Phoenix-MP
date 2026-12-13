@@ -530,7 +530,8 @@ internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
                     if (wrist.canCheckLoad && wrist.checkRevision == revision) wrist.phoneCheckLoad(revision)
                 }
             }
-            !machine.canStart -> Caption(stringResource(Res.string.p1_watch_manual_check))
+            !machine.canStart || machine.setArmed && wrist.probe.ready ->
+                Caption(stringResource(Res.string.p1_watch_manual_check))
             else -> {
                 Caption(stringResource(Res.string.p1_awaiting_machine))
                 LinearProgressIndicator(Modifier.fillMaxWidth())

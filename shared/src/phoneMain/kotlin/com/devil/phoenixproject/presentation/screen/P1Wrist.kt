@@ -192,7 +192,7 @@ internal class P1Wrist(
 
     // Holding the explicitly labelled control confirms physical Stop access
     // for this attempt only. No tap, sync, timeout or idle ACK can arm a set.
-    private fun requestCheck(start: Boolean, native: Boolean): Boolean {
+    private fun requestCheck(start: Boolean, native: Boolean, budgetMs: Long = 1400L): Boolean {
         if (if (start) !canCheckStart else !canCheckLoad) return false
         val sink = commands ?: return false
         val kg = checkKg ?: return false
@@ -205,7 +205,7 @@ internal class P1Wrist(
             checkAttempt == attempt && commands === sink && checkSession &&
                 day.owner === turn && turn.index == index &&
                 (!native || link == nativeGeneration && nativeConnected) &&
-                accepted.elapsedNow().inWholeMilliseconds in 0..1400
+                accepted.elapsedNow().inWholeMilliseconds in 0L until budgetMs
         }
         val action = if (start) InnodigymP1Action.StartAt(20, valid = valid)
             else InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 20, valid,
@@ -360,12 +360,18 @@ internal class P1Wrist(
         }
         if (retained && (!native || !backgroundEligible)) return false
         if (native && (!nativeConnected || message["heartbeat"].isNullOrBlank())) return false
+        // The phone bridge deducts transit time before forwarding a motor
+        // request. The paced BLE writer must share the same short deadline.
+        val budgetMs = if (native && (action == "checkStart" || action == "checkLoad" ||
+                action == "load" || action == "start")) {
+            message["budgetMs"]?.toLongOrNull()?.takeIf { it in 1L..1400L } ?: return false
+        } else 1400L
         refresh()
         if (message["token"] != token || day.menu || day.uncertain) return false
         when (action) {
             "checkLoad", "checkStart" -> {
-                if (!native || message.size != 5 || phase() != "busy") return false
-                return requestCheck(start = action == "checkStart", native = true)
+                if (!native || message.size != 6 || phase() != "busy") return false
+                return requestCheck(start = action == "checkStart", native = true, budgetMs = budgetMs)
             }
             "enable" -> {
                 // Four authenticated fields plus the origin stamped by the phone.
@@ -412,7 +418,7 @@ internal class P1Wrist(
                         (!retained || native && backgroundEligible) &&
                         commands === sink && enabled && armed && !day.guestTurn && day.guestName.isEmpty() &&
                         !day.uncertain && !day.menu && day.owner === session && session.index == index &&
-                        pending != InnodigymP1Action.Stop && accepted.elapsedNow().inWholeMilliseconds in 0..1400
+                        pending != InnodigymP1Action.Stop && accepted.elapsedNow().inWholeMilliseconds in 0L until budgetMs
                 }
                 val request = if (start) InnodigymP1Action.StartSet(kg * 10, true, valid)
                     else InnodigymP1Action.Configure(InnodigymP1Mode.Standard, kg * 10, valid,

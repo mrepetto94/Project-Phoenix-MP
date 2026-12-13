@@ -150,7 +150,9 @@ class P1WristFlowTest {
                 live: Boolean = action == "prepare" || action == "confirm"): Boolean {
             val source = if (live) mapOf("origin" to "live") else mapOf("origin" to "native", "heartbeat" to "pulse")
             val message = source + mapOf("action" to action, "id" to "gesture-${++id}", "token" to state().getValue("token"))
-            val accepted = wrist.receive(message + fields) { rir ->
+            val budget = if (!live && action in setOf("checkStart", "checkLoad", "start", "load"))
+                mapOf("budgetMs" to "1400") else emptyMap()
+            val accepted = wrist.receive(message + budget + fields) { rir ->
                 val draft = assertNotNull(day.draft(rir, "Free"))
                 day.owner.append(assertNotNull(draft.observed))
                 day.pending = null
