@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# On macOS run this directly or pipe --emit-swift into swift -swift-version 5 -.
+# Use the real bridge and Foundation notifications, with no BLE, UIKit or Watch hardware.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+src="$here/../iosApp/PhoenixApp/PhoenixApp/P1WatchBridge.swift"
+
+generate() {
+    cat <<'SWIFT'
+import Foundation
+enum WCSessionActivationState { case inactive, activated }
+protocol WCSessionDelegate: AnyObject {}
+final class WCSession {
+    static let `default` = WCSession()
+    static func isSupported() -> Bool { true }
+    weak var delegate: WCSessionDelegate?
+    var activationState = WCSessionActivationState.inactive
+    var isPaired = true
+    var isWatchAppInstalled = true
+    var isReachable = true
+    func activate() { activationState = .activated }
+}
+@MainActor
+final class UIApplication {
+    enum State { case active, inactive, background }
+    static let shared = UIApplication()
+    static let willResignActiveNotification = Notification.Name("WillResign")
+    static let didBecomeActiveNotification = Notification.Name("DidBecomeActive")
+    var applicationState = State.active
+}
+SWIFT
+    sed '/^import /d' "$src"
+    cat <<'SWIFT'
+
+@MainActor
+final class Simulation: NSObject {
+    typealias Fields = [String: String]
+    let app = UIApplication.shared
+    let radio = WCSession.default
+    let bridge = P1WatchBridge.shared
+    let center = NotificationCenter.default
+    var count = 0
+    var sent = [Fields]()
+    var reachable = false
+    var publishOnRefresh = true
+    var current: Fields = [
+        "token": "one", "phase": "idle", "kg": "8", "min": "2", "max": "10",
+        "armed": "1", "canLoad": "1", "canStart": "1", "canStop": "0", "canSave": "0",
+        "preflight": "0", "canEnable": "0", "backgroundEligible": "1"
+    ]
+    func check(_ ok: Bool, _ reason: String, line: UInt = #line) {
+        guard ok else { fatalError("FAIL at line \(line) • \(reason)") }
+        count += 1
+    }
+    func publish() {
+        center.post(name: .init("P1Watch.snapshot"), object: nil, userInfo: current)
+    }
+    @objc func refresh(_ note: Notification) {
+        if publishOnRefresh { publish() }
+    }
+    @objc func status(_ note: Notification) {
+        reachable = note.userInfo?["reachable"] as? String == "1"
+    }
+    @objc func command(_ note: Notification) {
+        let cmd = note.userInfo as! Fields
+        sent.append(cmd)
+        center.post(name: .init("P1Watch.reply"), object: nil, userInfo: ["id": cmd["id"]!, "accepted": "1"])
+    }
+    func send(_ message: Fields = ["action": "sync"]) async -> Fields {
+        await withCheckedContinuation { continuation in
+            bridge.session(radio, didReceiveMessage: message) { reply in
+                continuation.resume(returning: reply as! Fields)
+            }
+        }
+    }
+    func request(_ snapshot: Fields, _ action: String, _ kg: String = "8") -> Fields {
+        var msg = ["id": UUID().uuidString, "action": action,
+                   "token": snapshot["token"] ?? "", "heartbeat": snapshot["heartbeat"] ?? ""]
+        if action == "load" || action == "start" { msg["kg"] = kg }
+        if action == "save" { msg["reps"] = "10"; msg["rir"] = "2" }
+        return msg
+    }
+    func run() async {
+        center.addObserver(self, selector: #selector(refresh(_:)), name: .init("P1Watch.refresh"), object: nil)
+        center.addObserver(self, selector: #selector(status(_:)), name: .init("P1Watch.status"), object: nil)
+        center.addObserver(self, selector: #selector(command(_:)), name: .init("P1Watch.command"), object: nil)
+        defer { center.removeObserver(self) }
+        bridge.install()
+        publish()
+        let initial = await send()
+        check(initial["phase"] == "idle" && reachable, "Foreground handshake")
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        check(!reachable, "Resign did not revoke reachability")
+        app.applicationState = .background
+        publishOnRefresh = false
+        check(await send()["phase"] == "offline", "No fresh background snapshot")
+        publishOnRefresh = true
+        let locked = await send()
+        check(locked["phase"] == "idle" && reachable, "Fresh background handshake")
+        check(await send(request(initial, "start"))["accepted"] == "0", "Reused foreground grant")
+        check(await send(request(locked, "enable"))["accepted"] == "0", "Enabled in background")
+        check(await send(request(locked, "load", "11"))["accepted"] == "0", "Accepted invalid weight")
+        check(await send(request(locked, "start", "7"))["accepted"] == "0", "Accepted wrong start weight")
+        check(!bridge.submitLive(request(locked, "prepare")), "Widget started preparation while locked")
+        check(sent.isEmpty, "Unexpected side effect")
+        let load = request(locked, "load", "7")
+        check(await send(load)["accepted"] == "1", "Native load rejected")
+        check(sent.last?["origin"] == "native" && sent.last?["kg"] == "7", "Wrong command forwarded")
+        check(await send(load)["accepted"] == "0", "Duplicate load accepted")
+        let abandoned = await send()
+        publishOnRefresh = false
+        check(await send()["phase"] == "offline" && !reachable, "Missing refresh retained the link")
+        publishOnRefresh = true
+        let grant = await send()
+        check(await send(request(abandoned, "start"))["accepted"] == "0", "Grant survived a missing refresh")
+        check(await send(request(grant, "start"))["accepted"] == "1", "Native start rejected")
+        check(await send(request(grant, "stop"))["accepted"] == "1", "Lost immediate Stop")
+        current["phase"] = "review"
+        current["canSave"] = "1"
+        check(await send(request(await send(), "save"))["accepted"] == "1", "Native save rejected")
+        current["phase"] = "rest"
+        check(await send(request(await send(), "skip"))["accepted"] == "1", "Native skip rejected")
+        current["phase"] = "idle"
+        let old = await send()
+        current["backgroundEligible"] = "0"
+        check(await send()["phase"] == "offline", "Ineligible snapshot leaked")
+        current["backgroundEligible"] = "1"
+        current["armed"] = "0"
+        current["canEnable"] = "1"
+        check(await send()["phase"] == "offline", "Unarmed background session exposed")
+        current["armed"] = "1"
+        let new = await send()
+        check(await send(request(old, "start"))["accepted"] == "0", "Lease loss resurrected grant")
+        radio.isReachable = false
+        bridge.sessionReachabilityDidChange(radio)
+        check(await send()["phase"] == "offline", "Offline link exposed")
+        radio.isReachable = true
+        bridge.sessionReachabilityDidChange(radio)
+        _ = await send()
+        check(await send(request(new, "load"))["accepted"] == "0", "Replay across disconnect")
+        let beforeResume = await send()
+        app.applicationState = .active
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        publish()
+        check(await send(request(beforeResume, "start"))["accepted"] == "0", "Background grant survived resume")
+        current["armed"] = "0"
+        current["backgroundEligible"] = "0"
+        publish()
+        check(await send(request(await send(), "enable"))["accepted"] == "1", "Foreground navigation blocked")
+        check(sent.compactMap { $0["action"] } == ["load", "start", "stop", "save", "skip", "enable"], "Unexpected command list")
+        print("OK (\(count) assertions, real P1WatchBridge, simulated lifecycle and transport)")
+    }
+}
+await Simulation().run()
+SWIFT
+}
+if [[ ${1:-} == --emit-swift ]]; then
+    generate
+else
+    generate | swift -swift-version 5 -
+fi

@@ -3,13 +3,14 @@ import UIKit
 import WatchConnectivity
 
 /// The watch can only ask for a live response. No deferred transfers, persisted
-/// commands or direct trainer access. The foreground KMP screen owns the session.
+/// commands or direct trainer access. KMP owns the verified BLE session.
 @MainActor
 final class P1WatchBridge: NSObject, WCSessionDelegate {
     static let shared = P1WatchBridge()
     private typealias Fields = [String: String]
 
     private var installed = false
+    private var resigning = false
     private var link: WCSession?
     private var snapshot: Fields = [:]
     private var updated: Date?
@@ -45,8 +46,19 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         return session.isPaired && session.isWatchAppInstalled && session.isReachable
     }
 
+    private var foreground: Bool {
+        !resigning && UIApplication.shared.applicationState == .active
+    }
+
+    // Only a phone-verified session can continue while locked. Never derive
+    // eligibility from Watch input, an Activity, or a saved session.
+    private var nativeSession: Bool {
+        foreground || (UIApplication.shared.applicationState == .background &&
+            snapshot["backgroundEligible"] == "1" && snapshot["armed"] == "1")
+    }
+
     @objc private func status() {
-        publishStatus(reachable: connected && UIApplication.shared.applicationState == .active)
+        publishStatus(reachable: connected && (foreground || (nativeSession && fresh(updated))))
     }
 
     private func publishStatus(reachable: Bool) {
@@ -68,13 +80,16 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
 
     @objc private func resign() {
         // A pre-existing Stop grant survives suspension, other grants do not.
+        resigning = true
         updated = nil
         expireGrants()
         publishStatus(reachable: false)
     }
 
     @objc private func resume() {
+        resigning = false
         updated = nil
+        expireGrants()
         status()
     }
 
@@ -83,7 +98,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     }
 
     @objc private func update(_ note: Notification) {
-        status()
+        defer { status() }
         guard connected, let fields = note.userInfo as? Fields,
               let phase = fields["phase"], phase != "offline",
               let token = fields["token"], !token.isEmpty else {
@@ -91,7 +106,12 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
             return
         }
         snapshot = fields
-        updated = UIApplication.shared.applicationState == .active ? Date() : nil
+        if nativeSession {
+            updated = Date()
+        } else {
+            updated = nil
+            expireGrants()
+        }
     }
 
     @objc private func receipt(_ note: Notification) {
@@ -106,7 +126,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     }
 
     private func response() -> Fields {
-        guard connected, UIApplication.shared.applicationState == .active,
+        guard connected, nativeSession,
               fresh(updated), let token = snapshot["token"] else {
             return ["phase": "offline", "token": "", "heartbeat": "",
                     "canLoad": "0", "canStart": "0", "canStop": "0", "canSave": "0"]
@@ -128,12 +148,12 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
             return fields.count == 4 && fields["token"] != nil &&
                 (snapshot["canStop"] == "1" || fresh(startAccepted))
         }
-        guard UIApplication.shared.applicationState == .active, fresh(updated), fresh(pulse.issued),
+        guard nativeSession, fresh(updated), fresh(pulse.issued),
               fields["token"] == pulse.token, pulse.token == snapshot["token"] else { return false }
         switch action {
         case "enable":
             // A navigation request only. Never translate it to a trainer command.
-            return phase == "idle" && fields.count == 4 && snapshot["canEnable"] == "1" &&
+            return foreground && phase == "idle" && fields.count == 4 && snapshot["canEnable"] == "1" &&
                 snapshot["preflight"] == "0" && snapshot["armed"] == "0"
         case "load", "start":
             guard snapshot["armed"] == "1", fields.count == 5,
@@ -162,7 +182,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     func submitLive(_ fields: [String: String]) -> Bool {
         guard let action = fields["action"],
               ["prepare", "confirm", "stop", "skip", "save"].contains(action),
-              action == "stop" || UIApplication.shared.applicationState == .active else { return false }
+              action == "stop" || foreground else { return false }
         return submit(fields, origin: "live")
     }
 
@@ -188,7 +208,19 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     }
 
     private func handle(_ fields: Fields) -> Fields {
-        if fields == ["action": "sync"] { return response() }
+        if fields == ["action": "sync"] {
+            // A Watch message can wake a suspended phone before any timer.
+            // Refresh the projection synchronously, never the BLE sample time.
+            if connected {
+                if !foreground { updated = nil }
+                NotificationCenter.default.post(name: .init("P1Watch.refresh"), object: nil)
+                if !foreground && updated == nil {
+                    expireGrants()
+                    publishStatus(reachable: false)
+                }
+            }
+            return response()
+        }
         let ok = apply(fields)
         var result = response()
         result["accepted"] = ok ? "1" : "0"

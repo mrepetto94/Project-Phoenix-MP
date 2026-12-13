@@ -9,17 +9,25 @@ import com.devil.phoenixproject.data.ble.*
 import com.devil.phoenixproject.domain.model.ConnectionState
 import com.devil.phoenixproject.domain.model.Routine
 import com.devil.phoenixproject.domain.model.currentTimeMillis
+import com.devil.phoenixproject.domain.model.elapsedRealtimeMillis
 import com.devil.phoenixproject.presentation.manager.MachineSafetyUiState
 import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.*
+import kotlin.time.AbstractLongTimeSource
+import kotlin.time.DurationUnit
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import projectphoenix.shared.generated.resources.*
+
+// Keep the age of telemetry and intent grants advancing during screen lock.
+private object WristClock : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
+    override fun read(): Long = elapsedRealtimeMillis()
+}
 
 /** Default path has no command channel. Entering the separate remote closes the
  * observer first, then the remote establishes its own verified connection. */
@@ -62,7 +70,7 @@ internal fun P1TrainingScreen(
         val cached = coach.cachedPlan()?.takeUnless { last?.complete == true && last.planId == it.id }
         P1DailyState(P1Turn(today, free, rest, initialRoutine, cached, last), P1Turn(today, free, rest))
     }
-    val wrist = remember(state) { P1Wrist(state) }
+    val wrist = remember(state) { P1Wrist(state, WristClock) }
     val scope = rememberCoroutineScope()
     var syncing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<P1Sync?>(null) }
@@ -138,11 +146,11 @@ internal fun P1TrainingScreen(
             if (state.manual || state.uncertain || state.failure != null || link != null) return
             val tracker = InnodigymP1Observer()
             val clock = TimeSource.Monotonic.markNow()
-            link = scope.launch {
+            link = scope.launch(Dispatchers.Main) {
                 fun foreground() = isActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                     viewModel.isRoutineResumeProfileCurrent(originalProfile) && !state.manual &&
                     !state.uncertain && state.failure == null
-                fun mayRetry() = foreground() && !wrist.preflight && !wrist.inFlight &&
+                fun mayRetry() = foreground() && !wrist.enabled && !wrist.inFlight &&
                     !state.saving && state.pending == null && state.review == null &&
                     state.active == null && (!state.linked || state.idle)
                 fun frame(measurement: InnodigymP1Parser.WorkoutTelemetry) {
@@ -173,10 +181,12 @@ internal fun P1TrainingScreen(
                     controlIfReady = {
                         if (wrist.enabled && foreground() && state.changeable && watch) {
                             tracker.reset() // The phone trial is never a training set.
-                            wrist.begin()
+                            wrist.begin { watch && viewModel.isRoutineResumeProfileCurrent(originalProfile) }
                         } else null
                     },
+                    requiresContinuousTelemetry = { wrist.retained },
                     onControlState = { sample ->
+                        check(!wrist.retained || (watch && wrist.backgroundEligible))
                         if (isActive && state.failure == null && wrist.observe(sample)) frame(sample.telemetry)
                     },
                     canReconnect = ::mayRetry,
@@ -193,8 +203,18 @@ internal fun P1TrainingScreen(
             reset()
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) close()
-            if (event == Lifecycle.Event.ON_RESUME) open()
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    // Only an already verified native session can remain open.
+                    if (!watch || link?.isActive != true || !wrist.pauseForWatch()) close()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!wrist.resumeOnPhone()) close()
+                    open()
+                }
+                Lifecycle.Event.ON_DESTROY -> close()
+                else -> Unit
+            }
         }
         lifecycle.addObserver(observer)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) open()
@@ -277,7 +297,8 @@ private fun BindP1Wrist(
     val latestSave by rememberUpdatedState(save)
     val latestOwner by rememberUpdatedState(owner)
     fun live() = latestWatch && !wrist.day.guestTurn && latestOwner() &&
-        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            wrist.retained && wrist.backgroundEligible)
     val offline = remember { mapOf("phase" to "offline") }
     fun publish() {
         val data = when {
@@ -293,7 +314,7 @@ private fun BindP1Wrist(
             val accepted = (command["action"] == "stop" || live()) && wrist.receive(command, latestSave)
             if (accepted) publish()
             accepted
-        }, { wrist.status = it })
+        }, { wrist.status = it }, ::publish)
         onDispose {
             remove()
             publishP1Wrist(offline)
@@ -302,9 +323,11 @@ private fun BindP1Wrist(
     LaunchedEffect(wrist, lifecycle, watch, wrist.status.isNotEmpty(), wrist.day.guestTurn, wrist.stopAvailable, wrist.armed, labels) {
         publish()
         if (watch && wrist.status.isNotEmpty() && !wrist.day.guestTurn) {
-            while (isActive) {
-                delay(450)
-                publish()
+            withContext(Dispatchers.Main) {
+                while (isActive) {
+                    delay(450)
+                    publish()
+                }
             }
         }
     }

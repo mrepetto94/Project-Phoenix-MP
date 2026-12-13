@@ -314,6 +314,53 @@ class InnodigymP1DiagnosticsTest {
     }
 
     @Test
+    fun retainedControlRejectsAResponseAcrossSleepOrAnExpiredPollInterval() = runTest {
+        val sample = checkNotNull(InnodigymP1Parser.decodeWorkoutTelemetry(idle))
+        for (gapBeforeRead in listOf(true, false)) {
+            var elapsed = 0L
+            var retained = false
+            val read = guardedP1Telemetry(
+                read = {
+                    if (!gapBeforeRead) elapsed += 1_301
+                    retained = true
+                    sample
+                },
+                required = { retained },
+                elapsed = { elapsed },
+            )
+            if (gapBeforeRead) {
+                elapsed += 1_301
+                retained = true
+            }
+            assertFailsWith<IllegalStateException> { read() }
+        }
+    }
+
+    @Test
+    fun retainedReadDoesNotRefreshAStaleGrantWhenPhoneResumesDuringTransfer() = runTest {
+        val sample = checkNotNull(InnodigymP1Parser.decodeWorkoutTelemetry(idle))
+        var elapsed = 0L
+        var retained = false
+        var delayMs = 5_000L
+        val read = guardedP1Telemetry(
+            read = {
+                elapsed += delayMs
+                retained = false
+                sample
+            },
+            required = { retained },
+            elapsed = { elapsed },
+        )
+        assertEquals(sample, read()) // An ordinary foreground read is unchanged.
+        delayMs = 1_300L
+        retained = true
+        assertEquals(sample, read())
+        delayMs++
+        retained = true
+        assertFailsWith<IllegalStateException> { read() }
+    }
+
+    @Test
     fun controlPollDiscardsResponsesReceivedBeforeAndDuringPacingWithoutRetry() = runTest {
         val responses = Channel<ByteArray>(Channel.UNLIMITED)
         val writes = mutableListOf<Long>()

@@ -161,7 +161,7 @@
     <string name="p1_watch_live">Live Activity · Set the weight on the P1 Max.</string>
     <string name="p1_watch_phone_check">Keep Phoenix open on iPhone. Complete the Stop check here to unlock Watch controls.</string>
     <string name="p1_watch_stop_here">Tap Stop on your iPhone now.</string>
-    <string name="p1_watch_open">Keep Phoenix open on iPhone and open P1 Max on your Watch.</string>
+    <string name="p1_watch_open">Open P1 Max on Apple Watch. Keep your iPhone nearby.</string>
     <string name="p1_watch_native">Digital Crown · Confirm the weight on your watch.</string>
     <string name="p1_watch_hint">Enable Watch controls on iPhone</string>
     <string name="p1_day_live">Apple Watch</string>

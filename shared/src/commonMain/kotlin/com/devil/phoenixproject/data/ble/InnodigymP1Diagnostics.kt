@@ -1,6 +1,7 @@
 package com.devil.phoenixproject.data.ble
 
 import co.touchlab.kermit.Logger
+import com.devil.phoenixproject.domain.model.elapsedRealtimeMillis
 import com.devil.phoenixproject.util.BleConstants
 import com.devil.phoenixproject.util.rethrowIfCancellation
 import com.juul.kable.Advertisement
@@ -84,6 +85,34 @@ internal class InnodigymP1ControlTransport(
     }
 }
 
+private val foregroundOnly: () -> Boolean = { false }
+
+/** One reader per live control session. The elapsed clock counts sleep even if
+ * coroutine timers are suspended. Only decoded BLE replies refresh the baseline. */
+internal fun guardedP1Telemetry(
+    read: suspend () -> InnodigymP1Parser.WorkoutTelemetry,
+    required: () -> Boolean,
+    elapsed: () -> Long = ::elapsedRealtimeMillis,
+): suspend () -> InnodigymP1Parser.WorkoutTelemetry {
+    if (required === foregroundOnly) return read
+    var previous = elapsed()
+    return {
+        val retained = required()
+        val started = elapsed()
+        // Allow the post-Stop read after its ACK, but never present a late
+        // response as current. Failure runs the normal release/teardown path.
+        val sample = read()
+        val received = elapsed()
+        if (retained || required()) {
+            check(started >= previous && received >= started && received - previous in 0L..1_300L) {
+                "P1 Max lost continuous telemetry"
+            }
+        }
+        previous = received
+        sample
+    }
+}
+
 /** A single P1 Max peripheral shared exclusively between diagnostics and control. */
 @OptIn(ExperimentalUuidApi::class)
 internal class InnodigymP1Diagnostics(
@@ -114,6 +143,7 @@ internal class InnodigymP1Diagnostics(
         controlIfReady: () -> ReceiveChannel<InnodigymP1Action>? = { null },
         onControlState: (InnodigymP1ControlState) -> Unit = {},
         canReconnect: () -> Boolean = { false },
+        requiresContinuousTelemetry: () -> Boolean = foregroundOnly,
     ): InnodigymP1DiagnosticResult {
         var retries = 0
         var peer: Identifier? = null
@@ -127,7 +157,7 @@ internal class InnodigymP1Diagnostics(
                 reported = true
                 // Capture pre-loss eligibility before the UI invalidates the
                 // old session, its command channel and the physical Stop proof.
-                val eligible = safeAtLoss && canReconnect()
+                val eligible = safeAtLoss && !requiresContinuousTelemetry() && canReconnect()
                 onFailure()
                 retry = eligible
             }
@@ -161,7 +191,8 @@ internal class InnodigymP1Diagnostics(
                             // A new lease always starts unarmed, even if this
                             // same connection has previously passed its trial.
                             runInnodigymP1Control(
-                                sample, actions, transport::send, transport::readTelemetry,
+                                sample, actions, transport::send,
+                                guardedP1Telemetry(transport::readTelemetry, requiresContinuousTelemetry),
                                 { state ->
                                     safeAtLoss = state.canConfigure
                                     onControlState(state)
@@ -180,7 +211,7 @@ internal class InnodigymP1Diagnostics(
             // a live connection cannot be matched safely to another request.
             if (!radioLost || !retry || retries == RECONNECT_DELAYS_MS.size) return result
             delay(RECONNECT_DELAYS_MS[retries++])
-            if (!canReconnect()) return result
+            if (requiresContinuousTelemetry() || !canReconnect()) return result
         }
     }
 

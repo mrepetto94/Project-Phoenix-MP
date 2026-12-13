@@ -5,12 +5,12 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 
 internal actual fun observeP1Wrist(
-    onCommand: (WristMessage) -> Boolean, onStatus: (WristMessage) -> Unit,
+    onCommand: (WristMessage) -> Boolean, onStatus: (WristMessage) -> Unit, onRefresh: () -> Unit,
 ): () -> Unit {
     val center = NSNotificationCenter.defaultCenter
     val queue = NSOperationQueue.mainQueue()
     // The host and KMP run on the same main queue. Never defer positive
-    // acknowledgements: a missing foreground panel must fail closed.
+    // acknowledgements: a missing workout session must fail closed.
     val commands = center.addObserverForName("P1Watch.command", null, queue) { note ->
         val msg = note?.userInfo?.entries?.mapNotNull { (key, value) ->
             if (key is String && value is String) key to value else null
@@ -28,10 +28,14 @@ internal actual fun observeP1Wrist(
             (info?.get(key) as? String) ?: "0"
         })
     }
+    // A live Watch message can wake iOS before the next scheduled UI update.
+    // Read back the state only, never advance the BLE freshness clock here.
+    val refresh = center.addObserverForName("P1Watch.refresh", null, queue) { onRefresh() }
     center.postNotificationName("P1Watch.query", null)
     return {
         center.removeObserver(commands)
         center.removeObserver(status)
+        center.removeObserver(refresh)
     }
 }
 

@@ -168,7 +168,7 @@
     <string name="p1_watch_live">Attività in tempo reale · Imposta il peso sulla P1 Max.</string>
     <string name="p1_watch_phone_check">Tieni Phoenix in primo piano sull’iPhone. Per abilitare il Watch, completa qui la verifica Stop.</string>
     <string name="p1_watch_stop_here">Premi ora Stop sull’iPhone.</string>
-    <string name="p1_watch_open">Tieni Phoenix in primo piano sull’iPhone e apri P1 Max sul Watch.</string>
+    <string name="p1_watch_open">Apri P1 Max sul Watch. Tieni l’iPhone vicino.</string>
     <string name="p1_watch_native">Digital Crown · Conferma il peso sul Watch.</string>
     <string name="p1_watch_hint">Abilita i comandi Watch su iPhone</string>
     <string name="p1_day_live">Apple Watch</string>

@@ -172,7 +172,7 @@
     <string name="p1_watch_live">Live-Aktivität · Gewicht an der P1 Max einstellen.</string>
     <string name="p1_watch_phone_check">Lass Phoenix auf dem iPhone geöffnet. Prüfe hier den Stopp, um die Watch-Steuerung zu aktivieren.</string>
     <string name="p1_watch_stop_here">Tippe jetzt auf dem iPhone auf „Stopp“.</string>
-    <string name="p1_watch_open">Lass Phoenix auf dem iPhone geöffnet und öffne P1 Max auf der Watch.</string>
+    <string name="p1_watch_open">Öffne P1 Max auf der Watch. Halte dein iPhone in der Nähe.</string>
     <string name="p1_watch_native">Digital Crown · Gewicht auf der Watch bestätigen.</string>
     <string name="p1_watch_hint">Watch-Steuerung am iPhone aktivieren</string>
     <string name="p1_day_live">Apple Watch</string>

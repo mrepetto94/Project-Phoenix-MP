@@ -61,6 +61,11 @@ class P1WristFlowTest {
             check(connected) { "simulated disconnect" }
             when {
                 bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST) -> notifications.send(telemetry())
+                bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 60)) -> {
+                    check(!moving)
+                    writes += "load 6"
+                    deciKg = 60
+                }
                 bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 80)) -> {
                     check(!moving)
                     writes += "load 8"
@@ -225,7 +230,13 @@ class P1WristFlowTest {
         })
         val f = Flow(this, plan)
         f.phoneTrial()
+        // The phone may lose WC reachability before iOS dispatches ON_PAUSE.
+        f.watch(false)
+        assertTrue(f.wrist.pauseForWatch())
+        f.watch(true)
         for (kg in listOf(6, 8)) {
+            assertEquals("1", f.state()["backgroundEligible"])
+            assertFalse(f.tap("prepare", "kg" to f.state().getValue("kg"), live = true))
             assertTrue(f.tap("load", "kg" to kg.toString()))
             assertFalse(f.tap("start", "kg" to kg.toString()))
             f.advance(1_500)

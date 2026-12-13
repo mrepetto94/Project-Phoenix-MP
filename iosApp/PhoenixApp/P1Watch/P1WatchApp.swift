@@ -37,7 +37,7 @@ private struct P1Wrist: View {
                     Image(systemName: "iphone.slash").font(.title2)
                     Text("iPhone non collegato").font(.headline)
                 }
-                Text("Lascia aperto l’allenamento in Phoenix sull’iPhone.").font(.footnote)
+                Text("Controlla la sessione in Phoenix sull’iPhone.").font(.footnote)
             } else if snapshot.phase == "warning" {
                 Text("Verifica la P1 Max").font(.headline)
                 Text("Usa l’arresto fisico.").foregroundStyle(.orange).bold()

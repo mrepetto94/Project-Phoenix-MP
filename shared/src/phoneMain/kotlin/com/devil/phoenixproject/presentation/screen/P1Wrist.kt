@@ -10,7 +10,7 @@ import kotlinx.coroutines.channels.Channel
 internal typealias WristMessage = Map<String, String>
 
 internal expect fun observeP1Wrist(
-    onCommand: (WristMessage) -> Boolean, onStatus: (WristMessage) -> Unit,
+    onCommand: (WristMessage) -> Boolean, onStatus: (WristMessage) -> Unit, onRefresh: () -> Unit,
 ): () -> Unit
 internal expect fun publishP1Wrist(message: WristMessage)
 
@@ -29,6 +29,7 @@ internal class P1Wrist(
     // reconnect must not resurrect a native request during the BLE pacing delay.
     private var linkStatus by mutableStateOf<WristMessage>(emptyMap())
     private var nativeGeneration = 0L
+    private var lifecycleGeneration = 0L
     private val nativeConnected get() = linkStatus["paired"] == "1" &&
         linkStatus["installed"] == "1" && linkStatus["reachable"] == "1"
     var status: WristMessage
@@ -49,6 +50,33 @@ internal class P1Wrist(
     var pending by mutableStateOf<InnodigymP1Action?>(null)
         private set
     private var phoneStop = false
+    private var ownerCurrent: () -> Boolean = { false }
+    var retained = false
+        private set
+
+    // The Watch can be asleep during an iOS lifecycle transition. Reachability
+    // is checked separately on *every* request and again just before writing.
+    val backgroundEligible get() = enabled && armed && commands != null && ownerCurrent() &&
+        day.linked && !day.manual && !day.uncertain && !day.guestTurn && day.guestName.isEmpty() &&
+        day.failure == null && status["paired"] == "1" && status["installed"] == "1"
+
+    fun pauseForWatch(): Boolean {
+        if (!backgroundEligible || !fresh) return false
+        retained = true
+        lifecycleGeneration++
+        invalidate()
+        return true
+    }
+
+    fun resumeOnPhone(): Boolean {
+        if (!retained) return true
+        if (!backgroundEligible || !fresh) return false
+        retained = false
+        lifecycleGeneration++
+        invalidate()
+        return true
+    }
+
     private var commands: Channel<InnodigymP1Action>? = null
     private var sampleTime: kotlin.time.TimeMark? = null
     private var prepared: kotlin.time.TimeMark? = null
@@ -68,8 +96,9 @@ internal class P1Wrist(
         enabled = true
     }
 
-    fun begin(): Channel<InnodigymP1Action> {
+    fun begin(currentOwner: () -> Boolean = { true }): Channel<InnodigymP1Action> {
         check(enabled && commands == null)
+        ownerCurrent = currentOwner
         probe = P1WorkoutState(null, clock = clock, now = now)
         return Channel<InnodigymP1Action>(Channel.CONFLATED).also { commands = it }
     }
@@ -84,6 +113,8 @@ internal class P1Wrist(
         invalidate()
         commands?.cancel()
         commands = null
+        retained = false
+        ownerCurrent = { false }
         phoneStop = false
         enabled = false
         machine = null
@@ -197,6 +228,7 @@ internal class P1Wrist(
             "kg" to (load?.toString() ?: ""), "min" to "2", "max" to "10",
             "reps" to ((day.review?.reps ?: day.active?.reps)?.toString() ?: ""),
             "restEnd" to (if (phase == "rest") day.owner.until else 0L).toString(),
+            "backgroundEligible" to bit(backgroundEligible),
             "canEnable" to bit(canEnable), "preflight" to bit(preflight),
             "armed" to bit(enabled && armed), "canLoad" to bit(mayControl), "canStart" to bit(canStart),
             "canConfirm" to bit(canStart && prepared != null), "canStop" to bit(stopAvailable),
@@ -218,6 +250,7 @@ internal class P1Wrist(
             "live" -> false
             else -> return false
         }
+        if (retained && (!native || !backgroundEligible)) return false
         if (native && (!nativeConnected || message["heartbeat"].isNullOrBlank())) return false
         refresh()
         if (message["token"] != token || day.menu || day.uncertain) return false
@@ -260,8 +293,11 @@ internal class P1Wrist(
                 val session = day.owner
                 val index = session.index
                 val generation = nativeGeneration
+                val lifecycle = lifecycleGeneration
                 val valid = {
-                    (!native || (nativeConnected && generation == nativeGeneration)) &&
+                    lifecycle == lifecycleGeneration && ownerCurrent() &&
+                        (!native || (nativeConnected && generation == nativeGeneration)) &&
+                        (!retained || native && backgroundEligible) &&
                         commands === sink && enabled && armed && !day.guestTurn && day.guestName.isEmpty() &&
                         !day.uncertain && !day.menu && day.owner === session && session.index == index &&
                         pending != InnodigymP1Action.Stop && accepted.elapsedNow().inWholeMilliseconds in 0..1400

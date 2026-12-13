@@ -121,6 +121,38 @@ class P1WristTest {
         assertFalse(wrist.enabled)
     }
 
+    @Test fun onlyAnAlreadyVerifiedWatchCanContinueAfterLock() {
+        assertEquals("0", state()["backgroundEligible"])
+        assertFalse(wrist.pauseForWatch())
+        val commands = arm()
+        val token = state().getValue("token")
+        assertTrue(wrist.pauseForWatch())
+        assertTrue(wrist.retained)
+        assertEquals("1", state()["backgroundEligible"])
+        assertFalse(send("start", "kg" to "2", token = token))
+        assertFalse(send("prepare", "kg" to "2", origin = "live"))
+        assertTrue(send("load", "kg" to "6"))
+        val write = assertIs<InnodigymP1Action.Configure>(commands.tryReceive().getOrThrow())
+        assertTrue(write.valid!!.invoke())
+        wrist.resumeOnPhone()
+        assertFalse(write.valid!!.invoke())
+        assertFalse(wrist.retained)
+        wrist.close()
+        assertFalse(wrist.pauseForWatch())
+    }
+
+    @Test fun aGuestOrMissingWatchCannotKeepControlWhileLocked() {
+        arm()
+        wrist.status = connected + ("installed" to "0")
+        assertFalse(wrist.pauseForWatch())
+        wrist.status = connected
+        day.guestName = "Guest"
+        assertFalse(wrist.pauseForWatch())
+        day.guestName = ""
+        clock += 1301.milliseconds
+        assertFalse(wrist.pauseForWatch())
+    }
+
     @Test fun watchCannotStartOrBypassThePhonePreflight() {
         wrist.enable()
         val commands = wrist.begin()

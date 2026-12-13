@@ -303,6 +303,30 @@ class InnodigymP1FullSetTest {
         rig.finish()
     }
 
+    @Test fun expiredRetainedPollWarnsAndRequestsReleaseInsteadOfPublishingIdle() = runTest {
+        val rig = Rig(this)
+        rig.arm()
+        rig.send(start())
+        assertTrue(rig.latest.runningConfirmed)
+        var elapsed = 0L
+        val failures = mutableListOf<Int>()
+        rig.onLinkFailure = { failures.add(rig.stops.size) }
+        rig.read = guardedP1Telemetry(
+            read = {
+                elapsed += 1_301L
+                rig.sample(phase = 2)
+            },
+            required = { true },
+            elapsed = { elapsed },
+        )
+        rig.job.join()
+        assertEquals("P1 Max lost continuous telemetry", rig.failure?.message)
+        assertEquals(listOf(1), failures)
+        assertEquals(2, rig.stops.size)
+        assertTrue(rig.latest.mayBeRunning)
+        assertFalse(rig.latest.canConfigure)
+    }
+
     @Test fun missingFullSetTelemetryTriggersReleaseLongBeforeDeadlineAndNeverPublishesIdle() = runTest {
         val rig = Rig(this)
         rig.arm()
