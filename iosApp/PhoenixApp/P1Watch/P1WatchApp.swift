@@ -54,7 +54,24 @@ private struct P1Wrist: View {
             } else if snapshot.phase == "review" {
                 Review(link: link, snapshot: snapshot)
                     .id(snapshot.token + ":" + snapshot["reps"])
-            } else if snapshot.phase == "idle" || snapshot.phase == "rest" {
+            } else if snapshot.phase == "rest" {
+                let now = Date.now
+                Text(verbatim: snapshot["exercise"]).font(.headline).lineLimit(1)
+                if !snapshot["target"].isEmpty {
+                    Text(verbatim: snapshot["target"]).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if snapshot.deadline > now {
+                    Text(timerInterval: now...snapshot.deadline, countsDown: true, showsHours: false)
+                        .font(.largeTitle.bold()).monospacedDigit().foregroundStyle(.mint)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text("0:00").font(.largeTitle.bold()).monospacedDigit()
+                }
+                Button("Salta recupero") {
+                    link.perform("skip", token: snapshot.token)
+                }
+                .disabled(link.pending != nil)
+            } else if snapshot.phase == "idle" {
                 Preparation(link: link, snapshot: snapshot)
                     .id(snapshot.token + ":" + snapshot["kg"])
             } else {
@@ -90,24 +107,9 @@ private struct Preparation: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            if snapshot.phase == "rest" {
-                let now = Date.now
-                Button {
-                    link.perform("skip", token: snapshot.token)
-                } label: {
-                    HStack {
-                        if snapshot.deadline > now {
-                            Text(timerInterval: now...snapshot.deadline, countsDown: true, showsHours: false)
-                                .monospacedDigit()
-                        }
-                        Text("Salta").font(.footnote)
-                    }
-                }.disabled(link.pending != nil)
-            } else {
-                Text(verbatim: snapshot["exercise"]).font(.headline).lineLimit(1)
-                if !snapshot["target"].isEmpty {
-                    Text(verbatim: snapshot["target"]).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
+            Text(verbatim: snapshot["exercise"]).font(.headline).lineLimit(1)
+            if !snapshot["target"].isEmpty {
+                Text(verbatim: snapshot["target"]).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             if let bounds = snapshot.limits {
                 let value = choice.map { Int($0.rounded()) } ?? snapshot.kg ?? bounds.lowerBound
