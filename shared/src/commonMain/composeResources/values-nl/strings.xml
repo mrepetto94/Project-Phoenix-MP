@@ -175,6 +175,8 @@
     <string name="p1_save_failed">Set niet opgeslagen. Probeer het opnieuw met dezelfde gegevens.</string>
     <string name="p1_saved_sets">Opgeslagen sets · %1$d</string>
     <string name="p1_log_manual">Set handmatig vastleggen</string>
+    <string name="p1_release_unconfirmed">Stop niet bevestigd</string>
+    <string name="p1_checked_idle">Ik heb gecontroleerd dat de P1 Max stilstaat</string>
     <string name="p1_verified">Stop gecontroleerd</string>
     <string name="p1_training_hint">Bevestig de herhalingen om elke set op te slaan.</string>
     <string name="p1_check_failed">Stop niet bevestigd. Herhaal de test.</string>

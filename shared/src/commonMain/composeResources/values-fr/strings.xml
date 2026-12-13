@@ -166,6 +166,8 @@
     <string name="p1_save_failed">Série non enregistrée. Réessayez avec les mêmes données.</string>
     <string name="p1_saved_sets">Séries enregistrées · %1$d</string>
     <string name="p1_log_manual">Saisir la série manuellement</string>
+    <string name="p1_release_unconfirmed">Arrêt non confirmé</string>
+    <string name="p1_checked_idle">J’ai vérifié que la P1 Max est à l’arrêt</string>
     <string name="p1_verified">Arrêt vérifié</string>
     <string name="p1_training_hint">Confirmez les répétitions pour enregistrer chaque série.</string>
     <string name="p1_check_failed">Arrêt non vérifié. Répétez le test.</string>

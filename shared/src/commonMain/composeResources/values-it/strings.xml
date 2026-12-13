@@ -172,6 +172,8 @@
     <string name="p1_save_failed">Serie non salvata. Riprova con gli stessi dati.</string>
     <string name="p1_saved_sets">Serie salvate · %1$d</string>
     <string name="p1_log_manual">Registra serie manuale</string>
+    <string name="p1_release_unconfirmed">Arresto non confermato</string>
+    <string name="p1_checked_idle">Ho verificato che la P1 Max è ferma</string>
     <string name="p1_verified">Stop verificato</string>
     <string name="p1_training_hint">Conferma le ripetizioni per salvare ogni serie.</string>
     <string name="p1_check_failed">Stop non verificato. Ripeti la prova.</string>

@@ -204,6 +204,33 @@ class P1RestRenderTest {
         assertEquals(0, dismissals)
     }
 
+    @Test fun twentyKgReadbackOnlyOffersLoggingUntilAControllableLoadIsSelected() {
+        var logged = false
+        rule.setScreen(ThemeMode.LIGHT) {
+            P1PanelFrame(null, false, {}, {}) {
+                P1LoadControls(idle(200), null, true, { error("Unexpected P1 command") },
+                    verified = true, onManual = { logged = true }) { _, _ -> }
+            }
+        }
+        rule.onNodeWithText("20 kg per cavo", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Avvia serie").assertDoesNotExist()
+        rule.onNodeWithText("Applica").assertDoesNotExist()
+        rule.onNodeWithText("Registra serie manuale").performClick()
+        assertTrue(logged)
+    }
+
+    @Test fun lostReleaseDoesNotOfferADeadStopOrAnyRetry() {
+        var closed = false
+        rule.setScreen(ThemeMode.LIGHT) { P1ReleaseWarning { closed = true } }
+        rule.onNodeWithText("Arresto non confermato").assertIsDisplayed()
+        rule.onNodeWithText("Stop").assertDoesNotExist()
+        rule.onNodeWithText("Riprova").assertDoesNotExist()
+        rule.onNodeWithText("Disconnetti").assertDoesNotExist()
+        rule.saveScreen("p1-release.png")
+        rule.onNodeWithText("Ho verificato che la P1 Max è ferma").performClick()
+        assertTrue(closed)
+    }
+
     @Test fun preflightNeedsExplicitConfirmationAfterApplyingTheTestLoad() {
         val workout = P1WorkoutState(null)
         workout.observe(idle(80).copy(setArmed = false))

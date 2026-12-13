@@ -6,7 +6,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
@@ -59,6 +61,7 @@ internal suspend fun runInnodigymP1Control(
     send: suspend (ByteArray) -> Unit,
     readTelemetry: suspend () -> InnodigymP1Parser.WorkoutTelemetry,
     onState: (InnodigymP1ControlState) -> Unit,
+    onLinkFailure: () -> Unit = {},
 ) {
     var telemetry = initial
     var mayBeRunning = false
@@ -186,8 +189,8 @@ internal suspend fun runInnodigymP1Control(
         }
     }
 
-    onState(state())
     try {
+        onState(state())
         while (true) {
             val next = nextAction()
             if (next?.isClosed == true) break
@@ -215,6 +218,13 @@ internal suspend fun runInnodigymP1Control(
             }
             onState(state(action))
         }
+    } catch (error: Exception) {
+        // Warn before waiting for a best-effort Stop or disconnect. An independently
+        // cancelled GATT operation is a failure while the caller remains active.
+        if (currentCoroutineContext().isActive) {
+            runCatching { onLinkFailure() }.exceptionOrNull()?.let(error::addSuppressed)
+        }
+        throw error
     } finally {
         if (mayBeRunning) {
             withContext(NonCancellable) {

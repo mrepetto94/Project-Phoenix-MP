@@ -30,6 +30,7 @@ class InnodigymP1FullSetTest {
         val stops = mutableListOf<Long>()
         val states = mutableListOf<InnodigymP1ControlState>()
         val latest get() = states.last()
+        var onLinkFailure: () -> Unit = {}
         var beforeWrite: suspend (start: Boolean) -> Unit = {}
         var read: suspend () -> InnodigymP1Parser.WorkoutTelemetry = { sample() }
 
@@ -58,6 +59,7 @@ class InnodigymP1FullSetTest {
                     },
                     { read() },
                     { states.add(it) },
+                    { onLinkFailure() },
                 )
             } catch (e: IllegalStateException) {
                 failure = e
@@ -269,12 +271,35 @@ class InnodigymP1FullSetTest {
         assertFalse(rig.latest.canStartSet)
     }
 
+    @Test fun earlyFailureCallbackCannotBlockStopOrMaskTheLinkFailure() = runTest {
+        val rig = Rig(this)
+        rig.arm()
+        rig.send(start())
+        val reports = mutableListOf<Int>()
+        rig.onLinkFailure = {
+            reports.add(rig.stops.size)
+            error("UI failure")
+        }
+        rig.read = { error("Radio failed") }
+        rig.beforeWrite = { if (!it) awaitCancellation() }
+        rig.job.join()
+        assertEquals(listOf(1), reports)
+        assertEquals(2, rig.stops.size)
+        assertEquals("Radio failed", rig.failure?.message)
+        assertEquals("UI failure", rig.failure?.suppressedExceptions?.single()?.message)
+        assertTrue(rig.latest.mayBeRunning)
+        assertEquals(1_050L, testScheduler.currentTime)
+    }
+
     @Test fun cancellationWhileRunningRequestsReleaseWithoutRestartOrFalseConfirmation() = runTest {
         val rig = Rig(this)
         rig.arm()
         rig.send(start())
+        var failures = 0
+        rig.onLinkFailure = { failures++ }
         advanceTimeBy(30_000)
         rig.job.cancelAndJoin()
+        assertEquals(0, failures)
         assertEquals(2, rig.starts.size)
         assertEquals(30_000L, rig.stops.last())
         assertTrue(rig.latest.mayBeRunning)

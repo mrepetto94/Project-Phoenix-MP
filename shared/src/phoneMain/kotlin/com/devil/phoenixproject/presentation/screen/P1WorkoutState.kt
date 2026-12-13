@@ -16,6 +16,12 @@ import com.devil.phoenixproject.domain.model.currentTimeMillis
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+// The 13 Dec trace includes 20 kg per cable. A readback may be logged by the
+// athlete, but never expands the command range or authorizes motor control.
+internal val InnodigymP1ControlState.manualTwentyKg: Boolean
+    get() = canConfigure && telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
+        telemetry.loadFieldsRaw.take(2) == listOf(200, 200)
+
 internal class P1Review(
     val kg: Int?,
     val mode: InnodigymP1Mode?,
@@ -60,6 +66,8 @@ internal class P1WorkoutState(
     var pending by mutableStateOf<InnodigymP1Action?>(null)
         private set
     var count by mutableStateOf<InnodigymP1Count?>(null)
+        private set
+    var releaseUnconfirmed by mutableStateOf(false)
         private set
     var physicalReady by mutableStateOf(false)
     var checking by mutableStateOf(false)
@@ -111,6 +119,7 @@ internal class P1WorkoutState(
     }
 
     fun issue(action: InnodigymP1Action, enqueue: (InnodigymP1Action) -> Boolean) {
+        if (releaseUnconfirmed) return
         val state = machine ?: return
         if (action != InnodigymP1Action.Stop) {
             if (!ready || review != null || recovery != null || saving || (plan != null && plan?.current == null)) return
@@ -139,6 +148,7 @@ internal class P1WorkoutState(
     }
 
     fun observe(state: InnodigymP1ControlState) {
+        if (releaseUnconfirmed) return
         val wasRunning = machine?.mayBeRunning == true
         val request = starting
         if (state.mayBeRunning && !wasRunning) timerStart = clock.markNow()
@@ -166,6 +176,9 @@ internal class P1WorkoutState(
     }
 
     fun disconnect() {
+        // A late callback, backgrounding or a second disconnect cannot erase the
+        // warning. The user must check the machine and close this workout.
+        if (active) releaseUnconfirmed = true
         // Never restore a previous connection's permission to start.
         physicalReady = false
         checking = false
@@ -186,7 +199,7 @@ internal class P1WorkoutState(
         val body = plan?.current?.isBodyweight == true
         val raw = state.telemetry.loadFieldsRaw
         val mode = InnodigymP1Mode.entries.firstOrNull { it.code == state.telemetry.modeRaw }
-        if (!body && (mode == null || raw[0] != raw[1] || raw[0] !in mode.observedLoads)) return
+        if (!body && !state.manualTwentyKg && (mode == null || raw[0] != raw[1] || raw[0] !in mode.observedLoads)) return
         review = P1Review(if (body) null else raw[0] / 10, if (body) null else mode,
             0L, clock.markNow(), now(), false)
     }

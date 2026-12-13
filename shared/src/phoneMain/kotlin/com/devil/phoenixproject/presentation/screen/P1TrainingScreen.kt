@@ -101,6 +101,7 @@ internal fun P1TrainingScreen(
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
     initialRoutine: Routine? = null,
+    sessionAllowed: Boolean = true,
 ) {
     val routines by viewModel.routines.collectAsState()
     val profile by viewModel.activeProfileId.collectAsState()
@@ -108,16 +109,22 @@ internal fun P1TrainingScreen(
     val connection by viewModel.connectionState.collectAsState()
     val safety by viewModel.machineSafetyUiState.collectAsState()
     val recovering by viewModel.machineSafetyRecoveryInProgress.collectAsState()
-    if (profile != originalProfile || !viewModel.isRoutineResumeProfileCurrent(profile) ||
+    val conflict = !sessionAllowed || profile != originalProfile || !viewModel.isRoutineResumeProfileCurrent(profile) ||
         (initialRoutine != null && initialRoutine.profileId != profile) ||
         safety !is MachineSafetyUiState.Hidden || recovering ||
         (connection !is ConnectionState.Disconnected && connection !is ConnectionState.Error)
-    ) {
-        LaunchedEffect(Unit) { onDismiss() }
-        return
-    }
-    val workout = remember(profile) {
+    val workout = remember {
         P1WorkoutState(initialRoutine, viewModel.workoutParameters.value.justLiftRestSeconds.takeIf { it > 0 } ?: 60)
+    }
+    if (workout.releaseUnconfirmed || conflict) {
+        // Leaving the effect below cancels the transport. Keep its emergency
+        // warning above the underlying route even if the conflict clears.
+        if (workout.releaseUnconfirmed || workout.active) {
+            P1ReleaseWarning(onDismiss)
+        } else {
+            LaunchedEffect(Unit) { onDismiss() }
+        }
+        return
     }
     val freeName = stringResource(Res.string.p1_free)
     val log = remember(viewModel, profile, workout.routine?.id) { P1SetLog(viewModel, profile, freeName) }
@@ -131,25 +138,33 @@ internal fun P1TrainingScreen(
     val owner = LocalLifecycleOwner.current
 
     DisposableEffect(owner, actions) {
-        val link = scope.launch {
-            val result = service.control(actions, workout::observe)
+        var accepting = true
+        fun terminate(result: InnodigymP1DiagnosticResult? = null) {
+            if (!accepting) return
+            accepting = false
             workout.disconnect()
             failure = result
+            interrupted = result == null
+            actions.cancel()
+        }
+        val link = scope.launch {
+            val result = service.control(
+                actions,
+                onState = { if (accepting) workout.observe(it) },
+                onLinkFailure = { terminate(InnodigymP1DiagnosticResult.ReadFailed) },
+            )
+            terminate(result)
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
-                // Block the next start immediately. The transport also attempts a
-                // release in its noncancellable cleanup if the radio is still up.
-                actions.cancel()
+                terminate()
                 link.cancel()
-                workout.disconnect()
-                interrupted = true
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
-            actions.cancel()
+            terminate()
             link.cancel()
         }
     }
@@ -369,6 +384,23 @@ internal fun P1PanelFrame(
 }
 
 /** One short, explicitly initiated check on this connection. A timeout never unlocks longer sets. */
+@Composable
+internal fun P1ReleaseWarning(onClose: () -> Unit) {
+    P1PanelFrame(
+        routineName = null, stopEnabled = false, onStop = {}, onDismiss = {},
+        linked = false, allowDismiss = false, page = "unconfirmed",
+    ) {
+        Text(
+            stringResource(Res.string.p1_release_unconfirmed),
+            style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+        )
+        Text(stringResource(Res.string.p1_control_failed), style = MaterialTheme.typography.titleMedium)
+        PhoenixButton(stringResource(Res.string.p1_checked_idle), onClose,
+            Modifier.fillMaxWidth(), style = PhoenixButtonStyle.Primary)
+    }
+}
+
 @Composable
 internal fun P1StopCheck(workout: P1WorkoutState, send: (InnodigymP1Action) -> Unit) {
     val state = workout.machine ?: return
@@ -683,6 +715,10 @@ internal fun P1LoadControls(
     val range = mode.allowedKg
     if (weight == null) {
         P1MachineReadout(state)
+        if (state.manualTwentyKg && onManual != null && !applying) {
+            PhoenixButton(stringResource(Res.string.p1_log_manual), onManual, Modifier.fillMaxWidth(),
+                enabled = ready, style = PhoenixButtonStyle.Primary)
+        }
         P1ModePicker(mode, ready) { next ->
             if (next != mode) select(next, next.allowedKg.first)
         }
@@ -795,7 +831,7 @@ internal fun P1LoadControls(
             enabled = ready && state.canStart && !settling,
         )
     }
-    if (onManual != null && matches && !applying) {
+    if (onManual != null && (matches || state.manualTwentyKg) && !applying) {
         TextButton(onClick = onManual, enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.huge)) {
             Text(stringResource(Res.string.p1_log_manual))
         }

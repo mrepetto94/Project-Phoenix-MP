@@ -176,6 +176,8 @@
     <string name="p1_save_failed">Satz nicht gespeichert. Versuche es mit denselben Werten erneut.</string>
     <string name="p1_saved_sets">Gespeicherte Sätze · %1$d</string>
     <string name="p1_log_manual">Satz manuell erfassen</string>
+    <string name="p1_release_unconfirmed">Stopp nicht bestätigt</string>
+    <string name="p1_checked_idle">Ich habe geprüft, dass die P1 Max stillsteht</string>
     <string name="p1_verified">Stopp geprüft</string>
     <string name="p1_training_hint">Bestätige die Wiederholungen, um den Satz zu speichern.</string>
     <string name="p1_check_failed">Stopp nicht bestätigt. Wiederhole den Test.</string>

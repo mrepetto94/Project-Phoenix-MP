@@ -16,16 +16,19 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -148,6 +151,90 @@ class InnodigymP1DiagnosticsTest {
 
         assertIs<InnodigymP1DiagnosticResult.ReadFailed>(diagnostics.probe())
         assertTrue(fake.writes.isEmpty())
+        assertEquals(1, fake.disconnectCalls)
+        assertFalse(fake.scope.isActive)
+    }
+
+    private val active = "f5280009040404060600000064006400310031000000000000000000000000000000000000695bfa".hexToByteArray()
+    private val ack = "f50a00d00502008f69fa".hexToByteArray()
+
+    @Test
+    fun controlPollDiscardsResponsesReceivedBeforeAndDuringPacingWithoutRetry() = runTest {
+        val responses = Channel<ByteArray>(Channel.UNLIMITED)
+        val writes = mutableListOf<Long>()
+        val transport = InnodigymP1ControlTransport(
+            { writes.add(testScheduler.currentTime) }, responses, testScheduler.timeSource,
+        )
+        transport.send(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST)
+        responses.send(active)
+        launch { delay(250); responses.send(active) }
+        val error = assertFailsWith<IllegalStateException> { transport.readTelemetry() }
+        assertEquals("P1 Max telemetry timed out", error.message)
+        assertEquals(listOf(0L, 300L), writes)
+        assertEquals(1_200L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun stopRequiresAnAcknowledgmentAfterThePacedWrite() = runTest {
+        val responses = Channel<ByteArray>(Channel.UNLIMITED)
+        var stops = 0
+        val transport = InnodigymP1ControlTransport(
+            { if (it.contentEquals(InnodigymP1Control.stop())) stops++ }, responses, testScheduler.timeSource,
+        )
+        transport.send(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST)
+        responses.send(ack)
+        launch { delay(250); responses.send(ack) }
+        val error = assertFailsWith<IllegalStateException> { transport.send(InnodigymP1Control.stop()) }
+        assertEquals("P1 Max did not acknowledge stop", error.message)
+        assertEquals(1, stops)
+        assertEquals(1_200L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun aCancelledPollAndAnUnsolicitedSampleCannotReplaceThePostAckRead() = runTest {
+        val responses = Channel<ByteArray>(Channel.UNLIMITED)
+        val transport = InnodigymP1ControlTransport({ frame ->
+            if (frame.contentEquals(InnodigymP1Control.stop())) {
+                responses.send(active)
+                responses.send(ack)
+                responses.send(active)
+            } else {
+                assertTrue(frame.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST))
+                assertTrue(responses.tryReceive().isFailure)
+                responses.send(active)
+            }
+        }, responses, testScheduler.timeSource)
+        transport.send(InnodigymP1Control.stop())
+        assertEquals(4, transport.readTelemetry().phaseOneRaw)
+        assertEquals(300L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun aClosedStreamBlocksStartButDoesNotSuppressTheStopAttempt() = runTest {
+        val responses = Channel<ByteArray>(Channel.UNLIMITED)
+        val writes = mutableListOf<String>()
+        val transport = InnodigymP1ControlTransport(
+            { writes.add(it.toHexString()) }, responses, testScheduler.timeSource,
+        )
+        responses.close()
+        assertFailsWith<IllegalStateException> { transport.send(InnodigymP1Control.start()) }
+        assertFailsWith<IllegalStateException> { transport.send(InnodigymP1Control.stop()) }
+        assertEquals(listOf(InnodigymP1Control.stop().toHexString()), writes)
+    }
+
+    @Test
+    fun setupFailureWarnsBeforeDisconnectEvenWhenCallbackFails() = runTest {
+        val fake = CompositionGattFake(advertisement, StandardTestDispatcher(testScheduler))
+        fake.profileOverride = listOf(profile(writeProperties = 0x08))
+        val scanner = BleScannerCoordinator(backgroundScope) { flowOf(advertisement) }
+        val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) { fake }
+        val reports = mutableListOf<Int>()
+        val result = diagnostics.control(Channel(), {}, onLinkFailure = {
+            reports.add(fake.disconnectCalls)
+            error("Failed to render")
+        })
+        assertIs<InnodigymP1DiagnosticResult.ReadFailed>(result)
+        assertEquals(listOf(0), reports)
         assertEquals(1, fake.disconnectCalls)
         assertFalse(fake.scope.isActive)
     }

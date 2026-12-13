@@ -405,11 +405,17 @@ fun EnhancedMainScreen(
     val canChooseTrainer = (connectionState is ConnectionState.Disconnected || connectionState is ConnectionState.Error) &&
         workoutState is WorkoutState.Idle && !machineSafetyRecoveryInProgress && !connectionLostDuringWorkout &&
         machineSafetyUiState !is MachineSafetyUiState.Visible && !switchingInFlight && readyProfileId != null
-    var requestedRoutine by remember(currentRoute, readyProfileId, canChooseTrainer) {
+    var requestedRoutine by remember {
         mutableStateOf<com.devil.phoenixproject.domain.model.Routine?>(null)
     }
-    var trainerDialog by remember(currentRoute, readyProfileId, canChooseTrainer) {
+    var trainerDialog by remember {
         mutableStateOf<TrainerDialog?>(null)
+    }
+
+    // Navigating underneath the training surface must never remove its Stop action.
+    // A competing session is handled inside P1TrainingScreen, with a latched warning.
+    LaunchedEffect(canChooseTrainer, currentRoute) {
+        if (trainerDialog == TrainerDialog.CHOOSE && !canChooseTrainer) trainerDialog = null
     }
 
     // Issue #348: Session-scoped wake lock — keeps screen on across ALL workout screens
@@ -486,7 +492,7 @@ fun EnhancedMainScreen(
             LocalGlassControls provides if (blockNativeControls) null else glassControls,
             LocalOverviewDialog provides overviewDialog,
             LocalOpenP1Routine provides { routine ->
-                if (routine.profileId == readyProfileId && !switchingInFlight && !machineSafetyRecoveryInProgress) {
+                if (trainerDialog == null && canChooseTrainer && routine.profileId == readyProfileId) {
                     requestedRoutine = routine
                     trainerDialog = TrainerDialog.P1_MAX
                 }
@@ -737,7 +743,7 @@ fun EnhancedMainScreen(
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Use proper padding to account for TopAppBar and system bars
                     NavGraph(
-                        onConnectP1 = if (canChooseTrainer && currentRoute == NavigationRoutes.Home.route) {
+                        onConnectP1 = if (trainerDialog == null && canChooseTrainer && currentRoute == NavigationRoutes.Home.route) {
                             connect@{ routineId ->
                                 requestedRoutine = routineId?.let { id ->
                                     viewModel.routines.value.firstOrNull {
@@ -778,7 +784,8 @@ fun EnhancedMainScreen(
                 TrainerDialog.P1_MAX -> P1TrainingScreen(
                     viewModel = viewModel,
                     initialRoutine = requestedRoutine,
-                    onDismiss = { trainerDialog = null },
+                    sessionAllowed = canChooseTrainer,
+                    onDismiss = { trainerDialog = null; requestedRoutine = null },
                 )
                 null -> Unit
             }

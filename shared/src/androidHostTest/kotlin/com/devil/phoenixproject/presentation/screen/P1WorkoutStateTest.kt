@@ -258,6 +258,52 @@ class P1WorkoutStateTest {
         assertTrue(sent.isEmpty())
     }
 
+    @Test fun observedTwentyKgCanBeLoggedButNeverArmedOrStarted() {
+        val s = workout()
+        val live = reading(kg = 20)
+        s.observe(live)
+        assertFalse(live.canStart)
+        s.physicalReady = true
+        s.tap(InnodigymP1Action.StartSet(200, physicalStopVerified = true))
+        s.checkStop(20)
+        assertFalse(s.checking)
+        assertTrue(sent.isEmpty())
+        s.manualReview()
+        val draft = assertNotNull(s.prepareSave(8))
+        assertEquals(20, draft.kgPerCable)
+        assertEquals(0L, draft.durationMs)
+        assertEquals(8, draft.reps)
+        assertTrue(sent.isEmpty())
+        val other = workout()
+        other.observe(reading(kg = 19))
+        other.manualReview()
+        assertNull(other.review)
+    }
+
+    @Test fun losingAnIdleLinkDoesNotLatchAReleaseWarning() {
+        val s = workout()
+        s.observe(reading())
+        s.disconnect()
+        assertFalse(s.releaseUnconfirmed)
+        s.observe(reading())
+        assertTrue(s.ready)
+    }
+
+    @Test fun losingAStopInProgressRequiresPhysicalConfirmation() {
+        val s = workout()
+        s.observe(reading())
+        s.physicalReady = true
+        s.tap(start)
+        s.observe(reading(phase = 4))
+        s.tap(stop)
+        s.observe(reading(phase = 4, stopping = true))
+        s.disconnect()
+        s.observe(reading(processed = stop))
+        assertTrue(s.releaseUnconfirmed)
+        assertNull(s.review)
+        assertFalse(s.ready)
+    }
+
     @Test fun interruptedEffortCannotBecomeHistoryOrResumeAfterReconnect() {
         val s = workout(routine())
         s.observe(reading())
@@ -266,6 +312,11 @@ class P1WorkoutStateTest {
         s.observe(reading(phase = 4, reps = 7))
         time += 35.seconds
         s.disconnect()
+        assertTrue(s.releaseUnconfirmed)
+        s.disconnect()
+        s.observe(reading(armed = true))
+        assertTrue(s.releaseUnconfirmed)
+        assertNull(s.machine)
         assertFalse(s.physicalReady)
         assertFalse(s.active)
         assertNull(s.review)

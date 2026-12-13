@@ -20,11 +20,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -33,6 +35,46 @@ internal sealed interface InnodigymP1DiagnosticResult {
     data object BluetoothUnavailable : InnodigymP1DiagnosticResult
     data object NotFound : InnodigymP1DiagnosticResult
     data object ReadFailed : InnodigymP1DiagnosticResult
+}
+
+/** The P1 protocol has no request IDs. Only one control request can be outstanding. */
+internal class InnodigymP1ControlTransport(
+    write: suspend (ByteArray) -> Unit,
+    private val responses: ReceiveChannel<ByteArray>,
+    clock: TimeSource = TimeSource.Monotonic,
+) {
+    private val stop = InnodigymP1Control.stop()
+    private val pacedSend = paceInnodigymP1Writes(clock) { frame ->
+        // Drain *after* pacing. A cancelled request can still deliver a notification
+        // while waiting for this write. A dead stream must never prevent a Stop attempt.
+        var pending = responses.tryReceive()
+        while (pending.isSuccess) {
+            currentCoroutineContext().ensureActive()
+            pending = responses.tryReceive()
+        }
+        check(!pending.isClosed || frame.contentEquals(stop)) { "P1 Max notification stream ended" }
+        currentCoroutineContext().ensureActive()
+        write(frame)
+    }
+
+    suspend fun send(frame: ByteArray) {
+        pacedSend(frame)
+        if (frame.contentEquals(stop)) {
+            // A cancelled poll can also reply after the Stop write. Discard everything
+            // through the matching acknowledgment before requesting idle telemetry.
+            checkNotNull(withTimeoutOrNull(900) {
+                responses.receiveDecoded { it.takeIf(InnodigymP1Parser::isStopAcknowledgment) }
+            }) { "P1 Max did not acknowledge stop" }
+        }
+    }
+
+    suspend fun readTelemetry(): InnodigymP1Parser.WorkoutTelemetry {
+        pacedSend(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST)
+        // No retry: a late reply to the first request cannot be distinguished from a new sample.
+        return checkNotNull(withTimeoutOrNull(900) {
+            responses.receiveDecoded(InnodigymP1Parser::decodeWorkoutTelemetry)
+        }) { "P1 Max telemetry timed out" }
+    }
 }
 
 /** A single P1 Max peripheral shared exclusively between diagnostics and control. */
@@ -57,42 +99,43 @@ internal class InnodigymP1Diagnostics(
         InnodigymP1DiagnosticResult.Read(readInnodigymP1Snapshot(send, responses))
     }
 
+    // Preserve control(actions) { state -> ... } for the diagnostic screen.
     suspend fun control(
         actions: ReceiveChannel<InnodigymP1Action>,
         onState: (InnodigymP1ControlState) -> Unit,
-    ): InnodigymP1DiagnosticResult = useP1Link(minimumNotificationCapacity = CONTROL_NOTIFICATION_CAPACITY) { send, responses ->
-        val firmware = checkNotNull(withTimeoutOrNull(1_200) {
-            read(characteristicOf(service = service, characteristic = firmwareCharacteristic))
-        }) { "P1 Max firmware read timed out" }
-        check(firmware.decodeToString().trimEnd(0.toChar()) == TESTED_FIRMWARE) {
-            "P1 Max radio firmware differs from the control capture"
+    ): InnodigymP1DiagnosticResult = control(actions, onState, {})
+
+    suspend fun control(
+        actions: ReceiveChannel<InnodigymP1Action>,
+        onState: (InnodigymP1ControlState) -> Unit,
+        onLinkFailure: () -> Unit = {},
+    ): InnodigymP1DiagnosticResult {
+        var reported = false
+        fun reportOnce() {
+            if (reported) return
+            reported = true
+            onLinkFailure()
         }
-        val pacedSend = paceInnodigymP1Writes(write = send)
-        val snapshot = readInnodigymP1Snapshot(pacedSend, responses)
-        suspend fun sendControl(frame: ByteArray) {
-            pacedSend(frame)
-            if (frame.contentEquals(InnodigymP1Control.stop())) {
-                // A cancelled poll may still deliver its sample. Discard everything through
-                // the stop acknowledgment before asking for a fresh idle reading.
-                checkNotNull(withTimeoutOrNull(900) {
-                    responses.receiveDecoded { it.takeIf(InnodigymP1Parser::isStopAcknowledgment) }
-                }) { "P1 Max did not acknowledge stop" }
+
+        return useP1Link(CONTROL_NOTIFICATION_CAPACITY, ::reportOnce) { send, responses ->
+            val firmware = checkNotNull(withTimeoutOrNull(1_200) {
+                read(characteristicOf(service = service, characteristic = firmwareCharacteristic))
+            }) { "P1 Max firmware read timed out" }
+            check(firmware.decodeToString().trimEnd(0.toChar()) == TESTED_FIRMWARE) {
+                "P1 Max radio firmware differs from the control capture"
             }
+            val transport = InnodigymP1ControlTransport(send, responses)
+            val snapshot = readInnodigymP1Snapshot(transport::send, responses)
+            runInnodigymP1Control(
+                snapshot.telemetry, actions, transport::send, transport::readTelemetry, onState, ::reportOnce,
+            )
+            InnodigymP1DiagnosticResult.Read(snapshot)
         }
-        runInnodigymP1Control(snapshot.telemetry, actions, ::sendControl, {
-            suspend fun poll(): InnodigymP1Parser.WorkoutTelemetry? {
-                pacedSend(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST)
-                return withTimeoutOrNull(900) {
-                    responses.receiveDecoded(InnodigymP1Parser::decodeWorkoutTelemetry)
-                }
-            }
-            checkNotNull(poll() ?: poll()) { "P1 Max telemetry timed out" }
-        }, onState)
-        InnodigymP1DiagnosticResult.Read(snapshot)
     }
 
     private suspend fun useP1Link(
         minimumNotificationCapacity: Int = DIAGNOSTIC_NOTIFICATION_CAPACITY,
+        onLinkFailure: () -> Unit = {},
         session: suspend Peripheral.(suspend (ByteArray) -> Unit, ReceiveChannel<ByteArray>) -> InnodigymP1DiagnosticResult,
     ): InnodigymP1DiagnosticResult = probeLock.withLock {
         if (!bluetooth.isReady()) return InnodigymP1DiagnosticResult.BluetoothUnavailable
@@ -120,8 +163,14 @@ internal class InnodigymP1Diagnostics(
                         "P1 Max notification exceeds the negotiated MTU"
                     }
                     connectionScope
-                } ?: return@withLock InnodigymP1DiagnosticResult.ReadFailed
+                } ?: error("P1 Max connection timed out")
                 peripheral.withSubscription(connectionScope, session)
+            } catch (error: Exception) {
+                // Setup or subscription failures can precede the control loop.
+                if (currentCoroutineContext().isActive) {
+                    runCatching { onLinkFailure() }.exceptionOrNull()?.let(error::addSuppressed)
+                }
+                throw error
             } finally {
                 try {
                     withContext(NonCancellable) {

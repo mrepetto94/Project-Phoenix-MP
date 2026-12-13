@@ -165,6 +165,8 @@
     <string name="p1_save_failed">Set not saved. Retry with the same values.</string>
     <string name="p1_saved_sets">Sets saved · %1$d</string>
     <string name="p1_log_manual">Log set manually</string>
+    <string name="p1_release_unconfirmed">Stop not confirmed</string>
+    <string name="p1_checked_idle">I’ve checked that the P1 Max has stopped</string>
     <string name="p1_verified">Stop verified</string>
     <string name="p1_training_hint">Confirm the reps to save each set.</string>
     <string name="p1_check_failed">Stop not verified. Repeat the test.</string>

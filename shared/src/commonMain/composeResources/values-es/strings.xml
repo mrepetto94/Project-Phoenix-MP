@@ -166,6 +166,8 @@
     <string name="p1_save_failed">No se ha guardado la serie. Vuelve a intentarlo con los mismos datos.</string>
     <string name="p1_saved_sets">Series guardadas · %1$d</string>
     <string name="p1_log_manual">Registrar serie manualmente</string>
+    <string name="p1_release_unconfirmed">Parada sin confirmar</string>
+    <string name="p1_checked_idle">He comprobado que la P1 Max está parada</string>
     <string name="p1_verified">Parada verificada</string>
     <string name="p1_training_hint">Confirma las repeticiones para guardar cada serie.</string>
     <string name="p1_check_failed">Parada sin verificar. Repite la prueba.</string>
