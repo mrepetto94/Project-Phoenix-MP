@@ -46,10 +46,14 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     }
 
     @objc private func status() {
+        publishStatus(reachable: connected && UIApplication.shared.applicationState == .active)
+    }
+
+    private func publishStatus(reachable: Bool) {
         NotificationCenter.default.post(name: .init("P1Watch.status"), object: nil, userInfo: [
             "paired": activeLink?.isPaired == true ? "1" : "0",
             "installed": activeLink?.isWatchAppInstalled == true ? "1" : "0",
-            "reachable": connected ? "1" : "0"
+            "reachable": reachable ? "1" : "0"
         ])
     }
 
@@ -66,6 +70,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         // A pre-existing Stop grant survives suspension, other grants do not.
         updated = nil
         expireGrants()
+        publishStatus(reachable: false)
     }
 
     @objc private func resume() {
@@ -146,7 +151,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
 
     private func apply(_ fields: Fields) -> Bool {
         guard connected, let action = fields["action"], permits(fields, action: action) else { return false }
-        return submit(fields)
+        return submit(fields, origin: "native")
     }
 
     // The widget cannot invoke the native watch's one-message start path.
@@ -154,10 +159,10 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         guard let action = fields["action"],
               ["prepare", "confirm", "stop", "skip", "save"].contains(action),
               action == "stop" || UIApplication.shared.applicationState == .active else { return false }
-        return submit(fields)
+        return submit(fields, origin: "live")
     }
 
-    private func submit(_ fields: Fields) -> Bool {
+    private func submit(_ fields: Fields, origin: String) -> Bool {
         guard pending == nil, let id = fields["id"], let uuid = UUID(uuidString: id),
               !recentIDs.contains(uuid) else { return false }
         recentIDs.append(uuid)
@@ -166,7 +171,9 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         accepted = false
         // NotificationCenter calls KMP inline. No observer or no matching
         // receipt is a rejection. Never wait for Bluetooth or a network write.
-        NotificationCenter.default.post(name: .init("P1Watch.command"), object: nil, userInfo: fields)
+        var command = fields
+        command["origin"] = origin
+        NotificationCenter.default.post(name: .init("P1Watch.command"), object: nil, userInfo: command)
         pending = nil
         if accepted {
             expireGrants()
@@ -196,6 +203,9 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
 
     private nonisolated func linkChanged(reactivate: Bool = false) {
         DispatchQueue.main.async {
+            // By the time this block runs the session may already be reachable
+            // again. Revoke work accepted on the previous link before reading it.
+            self.publishStatus(reachable: false)
             self.invalidate()
             if reactivate { self.link?.activate() }
             self.status()

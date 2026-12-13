@@ -16,6 +16,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -104,28 +105,85 @@ internal class InnodigymP1Diagnostics(
         InnodigymP1DiagnosticResult.Read(readInnodigymP1Snapshot(send, responses))
     }
 
-    // Separate from control, including cancellation and error cleanup. A phone
-    // observing physical sets must never configure, start or stop the machine.
+    // The physical link outlives an optional watch-control lease. A transfer
+    // happens only at a completed, idle poll, never by cancelling a read.
     suspend fun observeSets(
         onSample: (InnodigymP1Parser.WorkoutTelemetry) -> Unit,
         onFailure: () -> Unit,
-    ): InnodigymP1DiagnosticResult = useP1Link(CONTROL_NOTIFICATION_CAPACITY, onFailure) { send, responses ->
-        val transport = InnodigymP1ControlTransport({ bytes ->
-            check(bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_INFO_REQUEST) ||
-                bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST) ||
-                bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST))
-            send(bytes)
-        }, responses)
-        val firmware = withTimeoutOrNull(1_200) {
+        controlIfReady: () -> ReceiveChannel<InnodigymP1Action>? = { null },
+        onControlState: (InnodigymP1ControlState) -> Unit = {},
+        canReconnect: () -> Boolean = { false },
+    ): InnodigymP1DiagnosticResult {
+        var retries = 0
+        while (true) {
+            var radioLost = false
+            var reported = false
+            var retry = false
+            var safeAtLoss = true // No samples yet, including a failed initial connection.
+            fun reportOnce() {
+                if (reported) return
+                reported = true
+                // Capture pre-loss eligibility before the UI invalidates the
+                // old session, its command channel and the physical Stop proof.
+                val eligible = safeAtLoss && canReconnect()
+                onFailure()
+                retry = eligible
+            }
+            val result = useP1Link(
+                CONTROL_NOTIFICATION_CAPACITY, ::reportOnce, onRadioLoss = { radioLost = true },
+            ) { send, responses ->
+                var controlling = false
+                val transport = InnodigymP1ControlTransport({ bytes ->
+                    check(controlling || bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_INFO_REQUEST) ||
+                        bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST) ||
+                        bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST))
+                    send(bytes)
+                }, responses)
+                verifyFirmware()
+                val snapshot = readInnodigymP1Snapshot(transport::send, responses)
+                var sample = snapshot.telemetry
+                var previousIdle = false
+                while (currentCoroutineContext().isActive) {
+                    safeAtLoss = InnodigymP1ControlState(sample, false).canConfigure
+                    onSample(sample)
+                    val actions = if (previousIdle && safeAtLoss) controlIfReady() else null
+                    previousIdle = safeAtLoss
+                    if (actions != null) {
+                        controlling = true
+                        try {
+                            // A new lease always starts unarmed, even if this
+                            // same connection has previously passed its trial.
+                            runInnodigymP1Control(
+                                sample, actions, transport::send, transport::readTelemetry,
+                                { state ->
+                                    safeAtLoss = state.canConfigure
+                                    onControlState(state)
+                                }, ::reportOnce, sendIfCurrent = transport::sendIfCurrent,
+                            )
+                        } finally {
+                            controlling = false
+                        }
+                        previousIdle = false
+                    }
+                    sample = transport.readTelemetry()
+                }
+                InnodigymP1DiagnosticResult.Read(snapshot)
+            }
+            // Recreate a disconnected peripheral only. A late notification on
+            // a live connection cannot be matched safely to another request.
+            if (!radioLost || !retry || retries == RECONNECT_DELAYS_MS.size) return result
+            delay(RECONNECT_DELAYS_MS[retries++])
+            if (!canReconnect()) return result
+        }
+    }
+
+    private suspend fun Peripheral.verifyFirmware() {
+        val firmware = checkNotNull(withTimeoutOrNull(1_200) {
             read(characteristicOf(service = service, characteristic = firmwareCharacteristic))
+        }) { "P1 Max firmware read timed out" }
+        check(firmware.decodeToString().trimEnd(0.toChar()) == TESTED_FIRMWARE) {
+            "P1 Max radio firmware differs from the control capture"
         }
-        check(firmware?.decodeToString()?.trimEnd(0.toChar()) == TESTED_FIRMWARE)
-        val snapshot = readInnodigymP1Snapshot(transport::send, responses)
-        onSample(snapshot.telemetry)
-        while (currentCoroutineContext().isActive) {
-            onSample(transport.readTelemetry())
-        }
-        InnodigymP1DiagnosticResult.Read(snapshot)
     }
 
     // Preserve control(actions) { state -> ... } for the diagnostic screen.
@@ -147,12 +205,7 @@ internal class InnodigymP1Diagnostics(
         }
 
         return useP1Link(CONTROL_NOTIFICATION_CAPACITY, ::reportOnce) { send, responses ->
-            val firmware = checkNotNull(withTimeoutOrNull(1_200) {
-                read(characteristicOf(service = service, characteristic = firmwareCharacteristic))
-            }) { "P1 Max firmware read timed out" }
-            check(firmware.decodeToString().trimEnd(0.toChar()) == TESTED_FIRMWARE) {
-                "P1 Max radio firmware differs from the control capture"
-            }
+            verifyFirmware()
             val transport = InnodigymP1ControlTransport(send, responses)
             val snapshot = readInnodigymP1Snapshot(transport::send, responses)
             runInnodigymP1Control(
@@ -166,6 +219,7 @@ internal class InnodigymP1Diagnostics(
     private suspend fun useP1Link(
         minimumNotificationCapacity: Int = DIAGNOSTIC_NOTIFICATION_CAPACITY,
         onLinkFailure: () -> Unit = {},
+        onRadioLoss: () -> Unit = {},
         session: suspend Peripheral.(suspend (ByteArray) -> Unit, ReceiveChannel<ByteArray>) -> InnodigymP1DiagnosticResult,
     ): InnodigymP1DiagnosticResult = probeLock.withLock {
         if (!bluetooth.isReady()) return InnodigymP1DiagnosticResult.BluetoothUnavailable
@@ -182,9 +236,11 @@ internal class InnodigymP1Diagnostics(
             } ?: return InnodigymP1DiagnosticResult.NotFound
 
             val peripheral = createPeripheral(advertisement)
+            var connected: CoroutineScope? = null
             try {
                 val connectionScope = withTimeoutOrNull(BleConstants.CONNECTION_TIMEOUT_MS) {
                     val connectionScope = peripheral.connect()
+                    connected = connectionScope
                     // CoreBluetooth negotiates the MTU itself and has no explicit request API.
                     val mtu = peripheral.requestMtuIfSupported(64)
                     val payloadCapacity = mtu?.minus(ATT_OVERHEAD)
@@ -198,6 +254,7 @@ internal class InnodigymP1Diagnostics(
             } catch (error: Exception) {
                 // Setup or subscription failures can precede the control loop.
                 if (currentCoroutineContext().isActive) {
+                    if (connected?.isActive != true) onRadioLoss()
                     runCatching { onLinkFailure() }.exceptionOrNull()?.let(error::addSuppressed)
                 }
                 throw error
@@ -270,6 +327,7 @@ internal class InnodigymP1Diagnostics(
     }
 
     private companion object {
+        val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_500L)
         const val COMPANY_ID = 0x912F
         const val ATT_OVERHEAD = 3
         const val DIAGNOSTIC_NOTIFICATION_CAPACITY = 41

@@ -9,8 +9,10 @@ import com.juul.kable.DiscoveredDescriptor
 import com.juul.kable.DiscoveredService
 import com.juul.kable.Peripheral
 import com.juul.kable.WriteType
+import com.juul.kable.characteristicOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -157,6 +160,158 @@ class InnodigymP1DiagnosticsTest {
 
     private val active = "f5280009040404060600000064006400310031000000000000000000000000000000000000695bfa".hexToByteArray()
     private val ack = "f50a00d00502008f69fa".hexToByteArray()
+
+    private val idle = "f529000904020206060000005000500031003100830085000000000000000000000000000081f00ffa".hexToByteArray()
+
+    private fun responding(
+        fake: CompositionGattFake,
+        sample: (Int) -> ByteArray? = { idle },
+    ): Peripheral = object : Peripheral by fake {
+        private var polls = 0
+        override suspend fun read(characteristic: Characteristic): ByteArray =
+            "WLT3266_R22_V227.02.23".encodeToByteArray()
+        override suspend fun write(characteristic: Characteristic, data: ByteArray, writeType: WriteType) {
+            fake.write(characteristic, data, writeType)
+            val response = when {
+                data.contentEquals(InnodigymP1Parser.EQUIPMENT_INFO_REQUEST) ->
+                    "f51f0001001f00a85dc30002ee00140a0600000000000000000000000982fa".hexToByteArray()
+                data.contentEquals(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST) ->
+                    "f50f000902000000000000003c28fa".hexToByteArray()
+                data.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST) -> sample(++polls)
+                else -> error("Unexpected control write")
+            }
+            if (response == null) fake.dropConnection()
+            else fake.notify(characteristicOf(service = service, characteristic = notify), response)
+        }
+    }
+
+    @Test
+    fun watchOptInAndReturnKeepOneConnectionOneSubscriptionAndNoImplicitCommands() = runTest {
+        val fake = CompositionGattFake(advertisement, StandardTestDispatcher(testScheduler))
+        fake.profileOverride = listOf(profile())
+        val scanner = BleScannerCoordinator(backgroundScope) { flowOf(advertisement) }
+        val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) { responding(fake) }
+        val actions = Channel<InnodigymP1Action>(Channel.CONFLATED)
+        var frames = 0
+        var controlled = 0
+        val link = launch {
+            diagnostics.observeSets(
+                onSample = { frames++ },
+                onFailure = { error("Unexpected failure") },
+                controlIfReady = { actions.takeIf { frames == 3 } },
+                onControlState = {
+                    assertFalse(it.setArmed)
+                    if (++controlled == 2) actions.cancel()
+                },
+            )
+        }
+        advanceTimeBy(4_000)
+        assertEquals(2, controlled)
+        assertTrue(frames > 3)
+        assertEquals(1, fake.connectCalls)
+        assertEquals(1, fake.observations.size)
+        assertEquals(0, fake.disconnectCalls)
+        assertEquals(1, fake.writes.count { it.bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_INFO_REQUEST) })
+        assertTrue(fake.writes.drop(2).all { it.bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST) })
+        link.cancelAndJoin()
+        assertEquals(1, fake.disconnectCalls)
+    }
+
+    @Test
+    fun creationFailureRetriesOnlyTwiceWithoutAnyWriteAndReleasesEachPeripheral() = runTest {
+        val scanner = BleScannerCoordinator(backgroundScope) { flowOf(advertisement) }
+        val attempts = mutableListOf<CompositionGattFake>()
+        val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) {
+            val fake = CompositionGattFake(advertisement, StandardTestDispatcher(testScheduler))
+            attempts.add(fake)
+            object : Peripheral by fake {
+                override suspend fun connect(): CoroutineScope = throw CancellationException("link not established")
+            }
+        }
+        var losses = 0
+        val result = diagnostics.observeSets({}, { losses++ }, canReconnect = { true })
+        assertIs<InnodigymP1DiagnosticResult.ReadFailed>(result)
+        assertEquals(3, attempts.size)
+        assertEquals(3, losses)
+        assertTrue(attempts.all { it.disconnectCalls == 1 && !it.scope.isActive && it.writes.isEmpty() })
+        assertTrue(testScheduler.currentTime >= 2_000)
+    }
+
+    @Test
+    fun reconnectRequiresIdleAndNeverResumesAnInterruptedEffort() = runTest {
+        val scanner = BleScannerCoordinator(backgroundScope) { flowOf(advertisement) }
+        var attempts = 0
+        val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) {
+            val fake = CompositionGattFake(advertisement, StandardTestDispatcher(testScheduler))
+            fake.profileOverride = listOf(profile())
+            val attempt = ++attempts
+            responding(fake) { poll ->
+                when {
+                    poll > 2 -> null
+                    attempt == 1 -> idle
+                    else -> active
+                }
+            }
+        }
+        var losses = 0
+        val result = diagnostics.observeSets({}, { losses++ }, canReconnect = { true })
+        assertIs<InnodigymP1DiagnosticResult.ReadFailed>(result)
+        assertEquals(2, attempts)
+        assertEquals(2, losses)
+    }
+
+    @Test
+    fun anIdleRadioLossCannotResumeAPhoneTrialOrRevokedScreen() = runTest {
+        for (trial in listOf(true, false)) {
+            val scanner = BleScannerCoordinator(backgroundScope) { flowOf(advertisement) }
+            val fake = CompositionGattFake(advertisement, StandardTestDispatcher(testScheduler))
+            fake.profileOverride = listOf(profile())
+            var attempts = 0
+            var losses = 0
+            var enteredTrial = false
+            val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) {
+                attempts++
+                responding(fake) { if (it <= 2) idle else null }
+            }
+            val result = diagnostics.observeSets(
+                onSample = {},
+                onFailure = { losses++ },
+                controlIfReady = { if (trial) Channel() else null },
+                onControlState = { enteredTrial = true },
+                canReconnect = { !enteredTrial && losses == 0 },
+            )
+            assertIs<InnodigymP1DiagnosticResult.ReadFailed>(result)
+            assertEquals(trial, enteredTrial)
+            assertEquals(1, losses)
+            assertEquals(1, attempts)
+            assertEquals(1, fake.disconnectCalls)
+            assertTrue(fake.writes.drop(2).all { it.bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST) })
+        }
+    }
+
+    @Test
+    fun automaticRetryCannotSwitchToAnotherP1Max() = runTest {
+        val other = object : Advertisement by advertisement {
+            override val identifier = CompositionAdvertisement("00000000-0000-0000-0000-001122334456").identifier
+        }
+        var scans = 0
+        val scanner = BleScannerCoordinator(backgroundScope) {
+            flowOf(if (++scans == 1) advertisement else other)
+        }
+        var attempts = 0
+        val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) { ad ->
+            val fake = CompositionGattFake(ad, StandardTestDispatcher(testScheduler))
+            attempts++
+            object : Peripheral by fake {
+                override suspend fun connect(): CoroutineScope = throw CancellationException("no link")
+            }
+        }
+        assertIs<InnodigymP1DiagnosticResult.NotFound>(
+            diagnostics.observeSets({}, {}, canReconnect = { true }),
+        )
+        assertEquals(2, scans)
+        assertEquals(1, attempts)
+    }
 
     @Test
     fun controlPollDiscardsResponsesReceivedBeforeAndDuringPacingWithoutRetry() = runTest {

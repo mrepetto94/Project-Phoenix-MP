@@ -31,13 +31,16 @@ class P1WristTest {
         idle = true
         load = P1ObservedLoad(standard, 2)
     }
-    private val wrist = P1Wrist(day, clock) { now }
+    private val connected = mapOf("paired" to "1", "installed" to "1", "reachable" to "1")
+    private val wrist = P1Wrist(day, clock) { now }.apply { status = connected }
     private val saved = mutableListOf<String>()
     private var serial = 0
     private fun state() = wrist.snapshot(labels)
     private fun send(action: String, vararg extras: Pair<String, String>, token: String = state()["token"].orEmpty(),
-                     id: String = "msg-${++serial}"): Boolean {
-        val fields = mapOf("action" to action, "id" to id, "token" to token) + extras
+                     id: String = "msg-${++serial}",
+                     origin: String = if (action == "prepare" || action == "confirm") "live" else "native"): Boolean {
+        val fields = mapOf("action" to action, "id" to id, "token" to token, "origin" to origin) +
+            (if (origin == "native") mapOf("heartbeat" to "pulse") else emptyMap()) + extras
         return wrist.receive(fields) { saved += it }
     }
 
@@ -211,6 +214,41 @@ class P1WristTest {
         assertFalse(report(armed = true))
         assertTrue(commands.tryReceive().isClosed)
         assertTrue(saved.isEmpty())
+    }
+
+    @Test fun nativeGrantDoesNotSurviveAnOfflineOnlineBounceOrAnUnpair() {
+        for (field in connected.keys) {
+            val commands = arm()
+            assertTrue(send("load", "kg" to "8"))
+            val queued = assertIs<InnodigymP1Action.Configure>(commands.tryReceive().getOrThrow())
+            val valid = requireNotNull(queued.valid)
+            wrist.status = connected.toMap()
+            assertTrue(valid())
+            wrist.status = connected + (field to "0")
+            assertFalse(valid(), field)
+            wrist.status = connected
+            assertFalse(valid(), field)
+            wrist.close()
+        }
+    }
+
+    @Test fun offlineNativeCommandsCannotImpersonateTheLiveActivityOrPreventItsStop() {
+        val commands = arm()
+        wrist.status = connected + ("reachable" to "0")
+        assertFalse(send("start", "kg" to "2"))
+        assertFalse(send("start", "kg" to "2", origin = "live"))
+        assertFalse(send("load", "kg" to "8", origin = "live"))
+        assertFalse(send("confirm", "kg" to "2", origin = "native"))
+        assertFalse(send("prepare", "kg" to "2", origin = "unknown"))
+        assertTrue(commands.tryReceive().isFailure)
+        assertTrue(send("prepare", "kg" to "2"))
+        assertTrue(send("confirm", "kg" to "2"))
+        val queued = assertIs<InnodigymP1Action.StartSet>(commands.tryReceive().getOrThrow())
+        wrist.status = connected
+        wrist.status = emptyMap()
+        assertTrue(requireNotNull(queued.valid).invoke())
+        assertTrue(send("stop", token = "old", origin = "live"))
+        assertEquals(stop, commands.tryReceive().getOrThrow())
     }
 
     @Test fun onlySettledRepsCanBeCorrectedAndSavedOnce() {

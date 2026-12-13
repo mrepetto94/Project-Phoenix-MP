@@ -25,7 +25,19 @@ internal class P1Wrist(
     private val clock: TimeSource = TimeSource.Monotonic,
     private val now: () -> Long = ::currentTimeMillis,
 ) {
-    var status by mutableStateOf<WristMessage>(emptyMap())
+    // Capture the connection, not just its latest reachability. An immediate
+    // reconnect must not resurrect a native request during the BLE pacing delay.
+    private var linkStatus by mutableStateOf<WristMessage>(emptyMap())
+    private var nativeGeneration = 0L
+    private val nativeConnected get() = linkStatus["paired"] == "1" &&
+        linkStatus["installed"] == "1" && linkStatus["reachable"] == "1"
+    var status: WristMessage
+        get() = linkStatus
+        set(value) {
+            val wasConnected = nativeConnected
+            linkStatus = value
+            if (wasConnected && !nativeConnected) nativeGeneration++
+        }
     var enabled by mutableStateOf(false)
         private set
     var armed by mutableStateOf(false)
@@ -190,6 +202,14 @@ internal class P1Wrist(
         val action = message["action"] ?: return false
         if (day.guestTurn) return false
         if (action == "stop") return stop(fromPhone = false)
+        // Swift sets the origin after validating the external fields. A Live
+        // Activity uses a two-step start and needs no WatchConnectivity session.
+        val native = when (message["origin"]) {
+            "native" -> true
+            "live" -> false
+            else -> return false
+        }
+        if (native && (!nativeConnected || message["heartbeat"].isNullOrBlank())) return false
         refresh()
         if (message["token"] != token || day.menu || day.uncertain) return false
         when (action) {
@@ -206,6 +226,7 @@ internal class P1Wrist(
                 save(rir)
             }
             "load", "start", "prepare", "confirm" -> {
+                if (native != (action == "load" || action == "start")) return false
                 if (!mayControl) return false
                 val kg = message["kg"]?.toIntOrNull()?.takeIf { it in 2..10 } ?: return false
                 if (action != "load" && (kg != day.load?.kg ||
@@ -223,8 +244,10 @@ internal class P1Wrist(
                 val accepted = clock.markNow()
                 val session = day.owner
                 val index = session.index
+                val generation = nativeGeneration
                 val valid = {
-                    commands === sink && enabled && armed && !day.guestTurn && day.guestName.isEmpty() &&
+                    (!native || (nativeConnected && generation == nativeGeneration)) &&
+                        commands === sink && enabled && armed && !day.guestTurn && day.guestName.isEmpty() &&
                         !day.uncertain && !day.menu && day.owner === session && session.index == index &&
                         pending != InnodigymP1Action.Stop && accepted.elapsedNow().inWholeMilliseconds in 0..1400
                 }

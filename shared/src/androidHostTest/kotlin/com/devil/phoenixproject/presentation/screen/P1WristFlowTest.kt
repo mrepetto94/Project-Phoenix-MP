@@ -94,11 +94,15 @@ class P1WristFlowTest {
         val radio = Radio()
         private val transport = InnodigymP1ControlTransport(radio::write, radio.notifications, clock.timeSource)
         private var id = 0
+        fun watch(online: Boolean) {
+            wrist.status = mapOf("paired" to "1", "installed" to "1", "reachable" to if (online) "1" else "0")
+        }
         private val actions = run {
             // User opts in on an already idle phone screen. A fresh control
             // connection still has to prove its own release path.
             day.linked = true
             day.idle = true
+            watch(true)
             wrist.enable()
             day.disconnected()
             wrist.begin()
@@ -132,8 +136,10 @@ class P1WristFlowTest {
 
         fun state() = wrist.snapshot(labels)
 
-        fun tap(action: String, vararg fields: Pair<String, String>): Boolean {
-            val message = mapOf("action" to action, "id" to "gesture-${++id}", "token" to state().getValue("token"))
+        fun tap(action: String, vararg fields: Pair<String, String>,
+                live: Boolean = action == "prepare" || action == "confirm"): Boolean {
+            val source = if (live) mapOf("origin" to "live") else mapOf("origin" to "native", "heartbeat" to "pulse")
+            val message = source + mapOf("action" to action, "id" to "gesture-${++id}", "token" to state().getValue("token"))
             val accepted = wrist.receive(message + fields) { rir ->
                 val draft = assertNotNull(day.draft(rir, "Free"))
                 day.owner.append(assertNotNull(draft.observed))
@@ -193,7 +199,7 @@ class P1WristFlowTest {
                 assertEquals(rep.toString(), state()["reps"])
             }
             assertEquals("1", state()["canStop"])
-            assertTrue(tap("stop"))
+            assertTrue(tap("stop", live = liveOnly))
             advance(1_500)
             assertEquals("review", state()["phase"])
             assertEquals("0", state()["canSave"])
@@ -203,7 +209,7 @@ class P1WristFlowTest {
             advance(6_000)
             assertEquals("1", state()["canSave"])
             assertEquals("10", state()["reps"])
-            assertTrue(tap("save", "reps" to state().getValue("reps"), "rir" to rir))
+            assertTrue(tap("save", "reps" to state().getValue("reps"), "rir" to rir, live = liveOnly))
             assertEquals(end + rest * 1000L, day.owner.until)
         }
 
@@ -218,6 +224,7 @@ class P1WristFlowTest {
             P1Prescription("Belt squat", reps = 10, kg = null, rest = rest, rir = "2")
         })
         val f = Flow(this, plan)
+        f.watch(false)
         f.phoneTrial()
         f.radio.setAtPanel(6)
         f.advance(1_200)
@@ -247,6 +254,49 @@ class P1WristFlowTest {
         assertEquals(listOf(10, 10), sets.map { it.reps })
         assertTrue(sets.all { it.exercise == "Belt squat" && it.kg == 6 && it.rir == null })
         assertEquals(sets.last().endedAtMs, f.day.owner.until)
+        f.finish()
+    }
+
+    @Test fun losingJustTheWatchRevokesNativeWritesBeforeTheRadioButNeverRevokesStop() = runTest {
+        val f = Flow(this)
+        f.phoneTrial()
+        val trial = f.radio.writes.toList()
+        assertTrue(f.tap("load", "kg" to "8"))
+        f.watch(false)
+        f.watch(true)
+        f.advance(1_500)
+        assertEquals(trial, f.radio.writes)
+        assertEquals("2", f.state()["kg"])
+        assertTrue(f.tap("load", "kg" to "8"))
+        f.advance(1_500)
+        assertEquals("8", f.state()["kg"])
+        assertTrue(f.tap("start", "kg" to "8"))
+        f.watch(false)
+        f.watch(true)
+        f.advance(1_500)
+        assertEquals(trial + "load 8", f.radio.writes)
+        assertFalse(f.wrist.inFlight)
+
+        // A new hold and explicit confirmation on the native Watch originate
+        // a single start message, unlike the two separate Live Activity taps.
+        assertTrue(f.tap("start", "kg" to "8"))
+        f.advance(1_500)
+        assertEquals("active", f.state()["phase"])
+        f.radio.counter += 10
+        f.advance(1_200)
+        assertTrue(f.tap("stop"))
+        f.watch(false)
+        f.advance(8_000)
+        assertEquals(trial + listOf("load 8", "start 8", "stop"), f.radio.writes)
+        assertEquals("review", f.state()["phase"])
+        assertFalse(f.tap("save", "reps" to "9", "rir" to "2"))
+        f.watch(true)
+        assertTrue(f.tap("save", "reps" to "9", "rir" to "2"))
+        val saved = f.day.owner.log.sets.single()
+        assertEquals(9, saved.reps)
+        assertEquals("2", saved.rir)
+        assertEquals(8, saved.kg)
+        assertTrue(f.radio.connected)
         f.finish()
     }
 

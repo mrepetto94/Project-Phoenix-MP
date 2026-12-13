@@ -130,36 +130,57 @@ internal fun P1TrainingScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, epoch, state.manual) {
         var link: Job? = null
-        var controlling = false
         fun reset() {
-            // Disposing the old observation must not revoke the new opt-in.
-            if (controlling) wrist.close() else wrist.invalidate()
-            controlling = false
+            if (wrist.enabled) wrist.close() else wrist.invalidate()
             state.disconnected()
         }
         fun open() {
             if (state.manual || state.uncertain || state.failure != null || link != null) return
             val tracker = InnodigymP1Observer()
             val clock = TimeSource.Monotonic.markNow()
-            val queue = if (wrist.enabled) wrist.begin() else null
-            controlling = queue != null
             link = scope.launch {
+                fun foreground() = isActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    viewModel.isRoutineResumeProfileCurrent(originalProfile) && !state.manual &&
+                    !state.uncertain && state.failure == null
+                fun mayRetry() = foreground() && !wrist.preflight && !wrist.inFlight &&
+                    !state.saving && state.pending == null && state.review == null &&
+                    state.active == null && (!state.linked || state.idle)
                 fun frame(measurement: InnodigymP1Parser.WorkoutTelemetry) {
                     if (isActive && state.failure == null) {
                         tracker.sample(measurement, clock.elapsedNow().inWholeMilliseconds)
+                        // One verified idle frame on a new link is not an
+                        // interrupted set. Wait for the observer's baseline.
+                        if (!state.linked && !tracker.idle &&
+                            InnodigymP1ControlState(measurement, false).canConfigure) return
                         state.reading(tracker, currentTimeMillis())?.let { save(it) }
                     }
                 }
-                fun failed() {
-                    if (isActive) {
-                        reset()
-                        state.failure = InnodigymP1DiagnosticResult.ReadFailed
-                    }
-                }
-                val response = if (queue == null) service.observeSets(::frame, ::failed)
-                else service.control(queue, { sample ->
-                    if (isActive && state.failure == null && wrist.observe(sample)) frame(sample.telemetry)
-                }, ::failed)
+                val response = service.observeSets(
+                    onSample = { sample ->
+                        frame(sample)
+                        // Physical activity, a handoff or a screen change
+                        // between the opt-in tap and the poll revokes it.
+                        if (wrist.enabled && (!foreground() || !watch || !state.changeable ||
+                                state.guestTurn || state.guestName.isNotEmpty() || state.turn.finished ||
+                                state.turn.next?.bodyweight == true)) wrist.close()
+                    },
+                    onFailure = {
+                        if (isActive) {
+                            tracker.reset()
+                            reset()
+                        }
+                    },
+                    controlIfReady = {
+                        if (wrist.enabled && foreground() && state.changeable && watch) {
+                            tracker.reset() // The phone trial is never a training set.
+                            wrist.begin()
+                        } else null
+                    },
+                    onControlState = { sample ->
+                        if (isActive && state.failure == null && wrist.observe(sample)) frame(sample.telemetry)
+                    },
+                    canReconnect = ::mayRetry,
+                )
                 if (isActive) {
                     reset()
                     state.failure = response
@@ -210,7 +231,8 @@ internal fun P1TrainingScreen(
             wrist.enable()
             if (!wrist.enabled) return
         }
-        epoch++
+        // The existing poll loop notices the opt-in. Closing the lease returns
+        // to observation on that same subscription; neither path reconnects.
     }
     if (wrist.preflight && !state.uncertain) {
         P1WatchCheck(wrist, ::changeControl)
