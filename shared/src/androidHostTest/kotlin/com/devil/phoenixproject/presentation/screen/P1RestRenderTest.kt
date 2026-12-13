@@ -204,6 +204,45 @@ class P1RestRenderTest {
         assertEquals(0, dismissals)
     }
 
+    @Test fun fullScreenStopReviewAndRestAreMutuallyExclusive() {
+        val active = idle(60).copy(
+            mayBeRunning = true,
+            telemetry = InnodigymP1Parser.WorkoutTelemetry(6, listOf(60, 60, 49, 49), listOf(8, 8), 4, 4),
+        )
+        val phase = mutableStateOf("active")
+        val reading = InnodigymP1Count(8, 8, true, false)
+        val plan = routine()
+        rule.setScreen(ThemeMode.LIGHT) {
+            P1PanelFrame(
+                "Pull B", phase.value == "active", onStop = { phase.value = "stopping" },
+                onDismiss = {}, page = phase.value, allowDismiss = phase.value != "review",
+            ) {
+                if (phase.value != "rest") P1SetTitle(checkNotNull(plan.current))
+                when (phase.value) {
+                    "active" -> P1ActiveSet(active, reading, 126)
+                    "review" -> P1ReviewSet(reading, 6, true, false, { phase.value = "rest" }, {})
+                    "rest" -> P1Recovery(165, 180, 8, 6, plan.completeSet().current, {}, {})
+                    else -> Unit
+                }
+            }
+        }
+        rule.onNodeWithText("Stop").assertIsDisplayed()
+        rule.onNodeWithText("Disconnetti").assertDoesNotExist()
+        rule.onNodeWithText("Salva serie").assertDoesNotExist()
+        rule.saveScreen("p1-full-active.png")
+        rule.onNodeWithText("Stop").performClick()
+        rule.runOnIdle { assertEquals("stopping", phase.value); phase.value = "review" }
+        rule.onNodeWithText("Stop").assertDoesNotExist()
+        rule.onNodeWithText("Avvia serie").assertDoesNotExist()
+        rule.onNodeWithText("Salva serie").assertIsDisplayed().assertIsEnabled()
+        rule.saveScreen("p1-full-review.png")
+        rule.onNodeWithText("Salva serie").performClick()
+        rule.onNodeWithContentDescription("165 secondi rimanenti").assertIsDisplayed()
+        rule.onNodeWithText("Salva serie").assertDoesNotExist()
+        rule.onNodeWithText("Avvia serie").assertDoesNotExist()
+        rule.saveScreen("p1-full-rest.png")
+    }
+
     @Test fun twentyKgReadbackOnlyOffersLoggingUntilAControllableLoadIsSelected() {
         var logged = false
         rule.setScreen(ThemeMode.LIGHT) {
