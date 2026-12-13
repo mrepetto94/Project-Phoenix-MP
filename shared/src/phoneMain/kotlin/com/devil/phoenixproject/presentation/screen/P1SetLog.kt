@@ -30,9 +30,12 @@ internal class P1SetDraft(
     val mode: InnodigymP1Mode?,
     val durationMs: Long,
     val endedAtMs: Long = currentTimeMillis(),
+    val observed: P1RecordedSet? = null,
+    val group: P1DayLog? = null,
+    val plannedReps: Int? = null,
 ) {
     val sessionId = generateUUID()
-    val completedSetId = generateUUID()
+    val completedSetId = observed?.id ?: generateUUID()
 }
 
 /** One history group per training session, including free training without a routine ID. */
@@ -80,28 +83,28 @@ internal class P1SetLog(
         require((plan == null) == (target == null))
         require(plan == null || plan.profileId == profileId)
         require(draft.reps in 1..999 && draft.durationMs in 0L..draft.endedAtMs)
-        val bodyweight = target?.isBodyweight == true
-        val warmup = target?.isWarmup == true
+        val bodyweight = target?.isBodyweight == true || draft.observed?.bodyweight == true
+        val warmup = target?.isWarmup == true || draft.observed?.warmup == true
         // Bodyweight entries never inherit the last machine setting. A prescribed
         // load is not evidence of what the user actually lifted.
         val kg = if (bodyweight) 0f else requireNotNull(draft.kgPerCable).also { require(it > 0) }.toFloat()
-        val mode = if (bodyweight) "Bodyweight" else "P1 " + requireNotNull(draft.mode).name
+        val mode = if (bodyweight) "Bodyweight" else "P1 " + (draft.observed?.mode ?: requireNotNull(draft.mode).name)
         val session = WorkoutSession(
             id = draft.sessionId,
             timestamp = draft.endedAtMs - draft.durationMs,
             duration = draft.durationMs,
             profileId = profileId,
             mode = mode,
-            reps = target?.reps ?: 0,
+            reps = target?.reps ?: draft.plannedReps ?: 0,
             totalReps = draft.reps,
             warmupReps = if (warmup) draft.reps else 0,
             workingReps = if (warmup) 0 else draft.reps,
             weightPerCableKg = kg,
             isJustLift = plan == null,
             exerciseId = target?.exerciseId,
-            exerciseName = target?.exerciseName ?: freeName,
-            routineSessionId = groupId,
-            routineName = plan?.name ?: freeName,
+            exerciseName = target?.exerciseName ?: draft.observed?.exercise ?: freeName,
+            routineSessionId = draft.group?.id ?: groupId,
+            routineName = plan?.name ?: draft.group?.name ?: freeName,
             routineId = plan?.id,
         )
         val completed = CompletedSet(
@@ -110,10 +113,10 @@ internal class P1SetLog(
             plannedSetId = null,
             routineExerciseId = target?.routineExerciseId,
             // Routine labels count from one, Phoenix's stored set index starts at zero.
-            setNumber = target?.let { it.setNumber - 1 } ?: committed.size,
+            setNumber = target?.let { it.setNumber - 1 } ?: draft.group?.sets?.size ?: committed.size,
             setType = when {
                 warmup -> SetType.WARMUP
-                target?.reps == null && target?.durationSeconds == null -> SetType.AMRAP
+                target?.reps == null && target?.durationSeconds == null && draft.plannedReps == null -> SetType.AMRAP
                 else -> SetType.STANDARD
             },
             actualReps = draft.reps,

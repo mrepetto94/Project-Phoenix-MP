@@ -97,7 +97,7 @@ import org.koin.compose.koinInject
 import projectphoenix.shared.generated.resources.*
 
 @Composable
-internal fun P1TrainingScreen(
+internal fun P1RemoteTrainingScreen(
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
     initialRoutine: Routine? = null,
@@ -326,6 +326,7 @@ internal fun P1PanelFrame(
     onDismiss: () -> Unit,
     onChoose: (() -> Unit)? = null,
     page: String = "setup",
+    chooseLabel: String? = null,
     linked: Boolean = true,
     allowDismiss: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -353,7 +354,7 @@ internal fun P1PanelFrame(
                 if (!stopEnabled && onChoose != null) {
                     IconButton(onClick = onChoose, modifier = Modifier.size(Spacing.huge)) {
                         Icon(Icons.AutoMirrored.Filled.FormatListBulleted,
-                            stringResource(Res.string.home_action_routines), tint = colors.primary)
+                            chooseLabel ?: stringResource(Res.string.home_action_routines), tint = colors.primary)
                     }
                 }
                 if (!stopEnabled && allowDismiss) {

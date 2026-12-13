@@ -99,6 +99,30 @@ internal class InnodigymP1Diagnostics(
         InnodigymP1DiagnosticResult.Read(readInnodigymP1Snapshot(send, responses))
     }
 
+    // Separate from control, including cancellation and error cleanup. A phone
+    // observing physical sets must never configure, start or stop the machine.
+    suspend fun observeSets(
+        onSample: (InnodigymP1Parser.WorkoutTelemetry) -> Unit,
+        onFailure: () -> Unit,
+    ): InnodigymP1DiagnosticResult = useP1Link(CONTROL_NOTIFICATION_CAPACITY, onFailure) { send, responses ->
+        val transport = InnodigymP1ControlTransport({ bytes ->
+            check(bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_INFO_REQUEST) ||
+                bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST) ||
+                bytes.contentEquals(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST))
+            send(bytes)
+        }, responses)
+        val firmware = withTimeoutOrNull(1_200) {
+            read(characteristicOf(service = service, characteristic = firmwareCharacteristic))
+        }
+        check(firmware?.decodeToString()?.trimEnd(0.toChar()) == TESTED_FIRMWARE)
+        val snapshot = readInnodigymP1Snapshot(transport::send, responses)
+        onSample(snapshot.telemetry)
+        while (currentCoroutineContext().isActive) {
+            onSample(transport.readTelemetry())
+        }
+        InnodigymP1DiagnosticResult.Read(snapshot)
+    }
+
     // Preserve control(actions) { state -> ... } for the diagnostic screen.
     suspend fun control(
         actions: ReceiveChannel<InnodigymP1Action>,

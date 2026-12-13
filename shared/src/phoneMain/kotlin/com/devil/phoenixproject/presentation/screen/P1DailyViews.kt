@@ -1,0 +1,327 @@
+package com.devil.phoenixproject.presentation.screen
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.devil.phoenixproject.data.ble.InnodigymP1DiagnosticResult
+import com.devil.phoenixproject.domain.model.Routine
+import com.devil.phoenixproject.domain.model.currentTimeMillis
+import com.devil.phoenixproject.presentation.components.PhoenixButton
+import com.devil.phoenixproject.presentation.components.PhoenixButtonStyle
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import org.jetbrains.compose.resources.stringResource
+import projectphoenix.shared.generated.resources.*
+
+@Composable
+private fun Caption(text: String, warning: Boolean = false) {
+    Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun Title(text: String) {
+    Text(text, Modifier.fillMaxWidth().semantics { heading() }, textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun Action(text: String, enabled: Boolean = true, primary: Boolean = false, click: () -> Unit) {
+    PhoenixButton(text, click, Modifier.fillMaxWidth(),
+        if (primary) PhoenixButtonStyle.Primary else PhoenixButtonStyle.Secondary,
+        enabled = enabled, height = 56.dp)
+}
+
+@Composable
+internal fun P1DailyPanel(
+    state: P1DailyState, onDismiss: () -> Unit, onRetry: () -> Unit, onSave: (String) -> Unit,
+    onFinish: () -> Unit, options: @Composable ColumnScope.() -> Unit,
+) {
+    val turn = state.turn
+    val turnName = if (state.guestTurn) state.guestName else stringResource(Res.string.p1_day_me)
+    val other = if (state.guestTurn) state.owner else state.guest
+    val otherName = if (state.guestTurn) stringResource(Res.string.p1_day_me) else state.guestName
+    val next = turn.next
+    val review = state.review
+    val active = state.active
+    val failure = state.failure
+    val canClose = !state.saving && active == null && !state.uncertain && review == null
+    var now by remember { mutableLongStateOf(currentTimeMillis()) }
+    LaunchedEffect(turn.until, other.until) {
+        do {
+            now = currentTimeMillis()
+            delay(400)
+        } while (now < maxOf(turn.until, other.until))
+    }
+    val left = turn.remaining(now)
+    val page = when {
+        state.uncertain -> "lost"
+        state.menu && state.changeable -> "menu"
+        failure != null && !state.manual -> "failed"
+        !state.linked && !state.manual -> "search"
+        active != null -> "active"
+        !state.safe -> "checking"
+        review != null -> "confirm"
+        turn.finished -> "complete"
+        left > 0 -> "rest"
+        else -> "next"
+    }
+    val menu = page == "menu"
+    P1PanelFrame(
+        if (menu) stringResource(Res.string.p1_day_setting) else listOfNotNull(
+            turnName.takeIf { state.guestName.isNotEmpty() },
+            turn.day?.name ?: stringResource(if (state.manual) Res.string.p1_day_local else Res.string.p1_trainer_name)
+        ).joinToString(" · "),
+        stopEnabled = false, onStop = {},
+        onDismiss = { if (menu) state.menu = false else onDismiss() },
+        onChoose = if (state.changeable && !menu) ({ if (state.changeable) state.menu = true }) else null,
+        chooseLabel = stringResource(Res.string.p1_day_setting),
+        page = page, linked = state.linked && !menu, allowDismiss = canClose,
+    ) {
+        when (page) {
+            "lost" -> {
+                Title(stringResource(Res.string.p1_day_uncertain))
+                Caption(stringResource(Res.string.p1_stop_warning), true)
+                Action(stringResource(Res.string.p1_day_idle), primary = true) {
+                    state.uncertain = false
+                    onRetry()
+                }
+            }
+            "menu" -> options()
+            "failed" -> {
+                Title(stringResource(Res.string.p1_trainer_name))
+                Caption(stringResource(when (failure) {
+                    InnodigymP1DiagnosticResult.BluetoothUnavailable -> Res.string.p1_diagnostics_bluetooth_unavailable
+                    InnodigymP1DiagnosticResult.NotFound -> Res.string.p1_diagnostics_not_found
+                    else -> Res.string.p1_diagnostics_failed
+                }))
+                Action(stringResource(Res.string.p1_day_retry), primary = true) { onRetry() }
+                Action(stringResource(Res.string.p1_day_manual)) { state.manual = true }
+            }
+            "search", "checking" -> {
+                Caption(stringResource(if (state.linked) Res.string.p1_day_check else Res.string.p1_day_status))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Caption(stringResource(Res.string.p1_day_device))
+                if (state.linked) Caption(stringResource(Res.string.p1_stop_warning))
+            }
+            "active" -> {
+                Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
+                Caption(stringResource(Res.string.p1_running))
+                WorkoutMetric(active?.reps?.toString() ?: "–")
+                active?.load?.let { Caption(stringResource(Res.string.p1_reported_load, it.kg, it.mode.label())) }
+                Caption(stringResource(Res.string.p1_day_device))
+            }
+            "confirm" -> {
+                Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
+                DailyCheck(state, requireNotNull(review), onSave)
+            }
+            else -> {
+                val data = state.load
+                if (state.missed) Caption(stringResource(Res.string.p1_day_skipped), true)
+                if (left > 0 && !turn.finished) {
+                    Caption(stringResource(Res.string.p1_rest))
+                    WorkoutMetric(formatRestTime(left), color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton({ turn.until += 15_000 }, Modifier.semantics {
+                            contentDescription = "+15 s"
+                        }) { Text("+15 s") }
+                        TextButton({ turn.until = 0L }) { Text(stringResource(Res.string.rest_skip)) }
+                    }
+                }
+                if (!turn.finished) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        turn.day?.let {
+                            Caption(stringResource(Res.string.p1_day_next) + "  ${turn.index + 1}/${it.sets.size}")
+                        }
+                        Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
+                        if (!next?.setup.isNullOrBlank()) Caption(next!!.setup)
+                        val goal = listOfNotNull(
+                            next?.kg?.let { "$it " + stringResource(Res.string.weight_kg_per_cable) },
+                            next?.reps?.let { "× $it" }, next?.rir?.let { "RIR $it" }
+                        ).joinToString(" · ")
+                        if (goal.isNotBlank()) Caption(goal)
+                    }
+                    if (!state.manual && next?.bodyweight != true) {
+                        if (next?.kg == null && left == 0 && data != null) {
+                            WorkoutMetric(data.kg.toString())
+                            Caption(stringResource(Res.string.weight_kg_per_cable) + " · " + data.mode.label())
+                        } else if (data != null) {
+                            Caption(stringResource(Res.string.p1_reported_load, data.kg, data.mode.label()))
+                        }
+                        if (data == null || next?.kg != null && next.kg != data.kg)
+                            Caption(stringResource(Res.string.p1_day_mismatch), true)
+                        Caption(stringResource(Res.string.p1_day_device))
+                    }
+                }
+                if (turn.index > 0) {
+                    val last = turn.log.sets.last()
+                    Caption(listOfNotNull(stringResource(Res.string.p1_saved_sets, turn.index),
+                        last.kg?.let { "$it kg" }, "× ${last.reps}", last.rir?.let { "RIR $it" }).joinToString(" · "))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (otherName.isNotEmpty()) {
+                        val clock = other.remaining(now).takeIf { it > 0 }?.let { "  ·  " + formatRestTime(it) }.orEmpty()
+                        val label = if (state.guestTurn) stringResource(Res.string.p1_day_solo)
+                            else stringResource(Res.string.p1_day_turn, otherName)
+                        Action(label + clock, primary = left > 0 || turn.finished) { state.swap() }
+                    }
+                    if (!turn.finished) {
+                        val manual = state.manual || next?.bodyweight == true
+                        Action(stringResource(if (manual) Res.string.p1_day_done else Res.string.p1_log_manual),
+                            primary = manual) { state.manualEntry(currentTimeMillis()) }
+                    }
+                    if (turn.index > 0 && !state.guestTurn) {
+                        if (turn.finished) Action(stringResource(Res.string.p1_day_finish), primary = true) { onFinish() }
+                        else TextButton(onFinish, Modifier.fillMaxWidth()) { Text(stringResource(Res.string.p1_day_finish)) }
+                    }
+                    if (state.manual) TextButton(onRetry, Modifier.fillMaxWidth()) {
+                        Text(stringResource(Res.string.p1_connect_direct))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyCheck(state: P1DailyState, check: P1Check, onSave: (String) -> Unit) {
+    val editable = state.pending == null && !state.saving
+    if (!check.bodyweight) {
+        val load = check.load
+        if (load == null) {
+            OutlinedTextField(check.weight, check::setKg, Modifier.fillMaxWidth(), enabled = editable,
+                label = { Text(stringResource(Res.string.p1_day_load)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        } else Caption(stringResource(Res.string.p1_reported_load, load.kg, load.mode.label()))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton({ check.setReps(((check.reps ?: 1) - 1).toString()) },
+            Modifier.size(54.dp), enabled = editable && (check.reps ?: 0) > 1) {
+            Icon(Icons.Default.Remove, stringResource(Res.string.p1_remove_rep))
+        }
+        OutlinedTextField(check.count, check::setReps, Modifier.weight(1f), enabled = editable,
+            label = { Text(stringResource(Res.string.p1_actual_reps)) }, singleLine = true,
+            textStyle = MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        FilledTonalIconButton({ check.setReps(((check.reps ?: 0) + 1).toString()) },
+            Modifier.size(54.dp), enabled = editable && (check.reps ?: 0) < 999) {
+            Icon(Icons.Default.Add, stringResource(Res.string.p1_add_rep))
+        }
+    }
+    if (state.saving) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else if (state.pending != null) {
+        Caption(stringResource(Res.string.p1_save_failed), true)
+        Action(stringResource(Res.string.p1_day_retry), primary = true) { onSave("") }
+    } else {
+        if (check.settling) Caption(if (check.queued != null)
+            stringResource(Res.string.p1_day_wait, check.reps ?: 0) else stringResource(Res.string.p1_wait_reps))
+        else if (check.reps == null) Caption(stringResource(Res.string.p1_enter_reps))
+        Caption(stringResource(Res.string.p1_day_rir))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("0", "1", "2", "3", "4+").forEach { option ->
+                Button({ check.choose(option)?.let(onSave) },
+                    Modifier.weight(1f).heightIn(min = 56.dp).semantics {
+                        selected = check.queued == option
+                        contentDescription = "RIR $option"
+                    }, enabled = check.ready, contentPadding = PaddingValues(0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor =
+                        if (check.queued == option) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+                ) { Text(option, style = MaterialTheme.typography.titleLarge) }
+            }
+        }
+        Action(stringResource(Res.string.p1_day_no_rir), check.ready) { check.choose("")?.let(onSave) }
+        TextButton({ state.review = null }, Modifier.fillMaxWidth()) {
+            Text(stringResource(Res.string.p1_day_discard))
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+internal fun P1DailyOptions(
+    state: P1DailyState, coach: P1Coach, sync: P1Sync?, syncing: Boolean, refresh: (Boolean) -> Unit,
+    watch: Boolean, setWatch: (Boolean) -> Unit, routines: List<Routine>,
+    choose: (Routine?, P1Day?) -> Unit, remote: () -> Unit,
+) {
+    if (state.guestTurn) {
+        Caption(stringResource(Res.string.p1_day_guest_hint))
+        Action(stringResource(Res.string.p1_day_solo)) { state.swap() }
+        return
+    }
+    val clipboard = LocalClipboardManager.current
+    var invalid by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    var guestName by remember { mutableStateOf(state.guestName) }
+    val guest = stringResource(Res.string.p1_day_guest)
+    val active = (sync == P1Sync.Ok || coach.paired) && sync != P1Sync.Unpaired
+    if (coach.available) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                sync is P1Sync.Pair -> Caption(stringResource(Res.string.p1_day_pending) + "  " + sync.code)
+                sync == P1Sync.Failed || sync == P1Sync.Offline ->
+                    Caption(stringResource(if (coach.waiting) Res.string.p1_day_offline else Res.string.p1_day_error), true)
+                active -> Caption(stringResource(Res.string.p1_day_synced))
+            }
+            Action(stringResource(if (active) Res.string.p1_day_refresh else Res.string.p1_day_connect),
+                enabled = !syncing, primary = !active) { refresh(!active) }
+            if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(Res.string.p1_day_live), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Switch(watch, setWatch)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(guestName, { guestName = it.take(24) }, Modifier.fillMaxWidth(),
+            label = { Text(stringResource(Res.string.p1_day_guest_name)) },
+            enabled = state.guest.index == 0, singleLine = true)
+        Action(stringResource(Res.string.p1_day_duo)) {
+            state.guestName = guestName.trim().ifBlank { guest }
+            state.menu = false
+        }
+        Caption(stringResource(Res.string.p1_day_guest_hint))
+        if (watch) Caption(stringResource(Res.string.p1_day_watch_hint))
+    }
+    if (state.owner.index == 0) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.owner.day != null) Action(stringResource(Res.string.p1_free)) { choose(null, null) }
+            coach.cachedPlan()?.let { plan -> Action(plan.name) { choose(null, plan) } }
+            Action(stringResource(Res.string.p1_day_import)) {
+                val input = clipboard.getText()?.text.orEmpty().trim()
+                val plan = if (input.length in 2..65536) runCatching {
+                    Json.decodeFromString<P1Day>(input).takeIf { it.validFor(state.owner.today) }
+                }.getOrNull() else null
+                invalid = plan == null
+                if (plan != null) choose(null, plan)
+            }
+            if (invalid) Caption(stringResource(Res.string.p1_day_invalid), true)
+            Caption(stringResource(Res.string.p1_day_paste))
+            for (routine in routines) Action(routine.name) { choose(routine, null) }
+        }
+    }
+    coach.latest()?.let { last ->
+        Action(stringResource(if (copied) Res.string.p1_day_copied else Res.string.p1_day_copy)) {
+            clipboard.setText(AnnotatedString(Json.encodeToString(P1DayLog.serializer(), last)))
+            copied = true
+        }
+    }
+    if (state.owner.index == 0 && state.guestName.isEmpty()) {
+        Action(stringResource(Res.string.p1_day_remote)) { remote() }
+    }
+}
