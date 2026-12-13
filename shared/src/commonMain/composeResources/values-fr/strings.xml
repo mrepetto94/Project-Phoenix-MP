@@ -130,6 +130,7 @@
     <string name="settings_version">Version : %1$s</string>
     <string name="settings_language">Langue</string>
     <string name="settings_language_help">Aidez à améliorer les traductions</string>
+    <string name="p1_whole_routine">Commence à la première série de la routine. Les modifications de cet écran ne s’appliquent pas.</string>
     <string name="p1_choose_trainer">Choisir la machine</string>
     <string name="p1_other_trainer">Autre machine</string>
     <string name="p1_free">Entraînement libre</string>
@@ -2390,4 +2391,7 @@
     <string name="home_routine_hint">Prépare tes exercices et tes séries.</string>
     <string name="home_change_routine">Changer de séance</string>
     <string name="home_last_session">Dernière séance • %1$s</string>
+    <string name="home_start_phoenix_cycle">Lancer le cycle sur Phoenix Trainer</string>
+    <string name="home_p1_saved_plan">Routine enregistrée sans les ajustements du cycle.</string>
+    <string name="home_choose_p1_plan">Ou choisis une routine enregistrée pour la P1 Max.</string>
 </resources>

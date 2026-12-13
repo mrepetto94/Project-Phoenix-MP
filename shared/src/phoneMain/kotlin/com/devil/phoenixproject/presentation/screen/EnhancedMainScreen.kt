@@ -418,7 +418,8 @@ fun EnhancedMainScreen(
     // Just Lift also keeps the screen awake on its ready/setup screen because
     // it is armed for handle-based auto-start before workoutState becomes Active.
     val isInWorkoutSession by viewModel.isInWorkoutSession.collectAsState(initial = false)
-    val shouldKeepScreenOn = trainerDialog == TrainerDialog.P1_MAX ||
+    val overviewDialog = remember { mutableStateOf<TrainerDialog?>(null) }
+    val shouldKeepScreenOn = trainerDialog == TrainerDialog.P1_MAX || overviewDialog.value == TrainerDialog.P1_MAX ||
         shouldKeepScreenOnForRoute(currentRoute, isInWorkoutSession)
     DisposableEffect(shouldKeepScreenOn) {
         setKeepScreenOn(shouldKeepScreenOn)
@@ -489,13 +490,15 @@ fun EnhancedMainScreen(
 
         // Native views are drawn above the main canvas. While a blocking overlay
         // owns input, leave only the shared, non-overlay controls behind its scrim.
-        val blockNativeControls = trainerDialog != null || connectionLostDuringWorkout ||
+        val blockNativeControls = trainerDialog != null || overviewDialog.value != null ||
+            connectionLostDuringWorkout ||
             machineSafetyUiState is MachineSafetyUiState.Visible || machineSafetyRecoveryInProgress ||
             switcherState.showSwitcher || switcherState.showAddDialog || switcherState.recoveryRequired ||
             switchingInFlight || connectionError != null || connectionState is ConnectionState.Scanning
         val glassControls = LocalGlassControls.current
         CompositionLocalProvider(
             LocalGlassControls provides if (blockNativeControls) null else glassControls,
+            LocalOverviewDialog provides overviewDialog,
             LocalTopBarActions provides topBarActions,
             LocalWindowSizeClass provides windowSizeClass,
             LocalPlatformAccessibilitySettings provides platformAccessibilitySettings,
@@ -1301,10 +1304,16 @@ private fun SyncStatusIcon(syncState: SyncState, isAuthenticated: Boolean, lastS
     }
 }
 
-private enum class TrainerDialog { CHOOSE, P1_MAX }
+internal enum class TrainerDialog { CHOOSE, P1_MAX }
+
+// The shell owns the sole wake lock even when a child screen presents the P1.
+internal val LocalOverviewDialog = androidx.compose.runtime.staticCompositionLocalOf<
+    androidx.compose.runtime.MutableState<TrainerDialog?>?
+> { null }
 
 @Composable
 internal fun TrainerChoiceDialog(
+    p1Detail: String? = null,
     onP1Max: () -> Unit,
     onOtherTrainer: () -> Unit,
     onDismiss: () -> Unit,
@@ -1316,7 +1325,7 @@ internal fun TrainerChoiceDialog(
             PhoenixButton(stringResource(Res.string.action_cancel), onDismiss, Modifier.weight(1f))
         },
     ) {
-        PhoenixNavRow(title = stringResource(Res.string.p1_trainer_name), onClick = onP1Max)
+        PhoenixNavRow(title = stringResource(Res.string.p1_trainer_name), detail = p1Detail, onClick = onP1Max)
         PhoenixNavRow(title = stringResource(Res.string.p1_other_trainer), onClick = onOtherTrainer)
     }
 }

@@ -140,6 +140,7 @@
     <string name="settings_version">Version: %1$s</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_language_help">Hilf, Übersetzungen zu verbessern</string>
+    <string name="p1_whole_routine">Beginnt mit dem ersten Satz der Routine. Änderungen auf diesem Bildschirm gelten nicht.</string>
     <string name="p1_choose_trainer">Trainingsgerät auswählen</string>
     <string name="p1_other_trainer">Anderes Gerät</string>
     <string name="p1_free">Freies Training</string>
@@ -2416,4 +2417,7 @@ Erstelle zuerst eine Routine, um Trainingstage hinzuzufügen.</string>
     <string name="home_routine_hint">Übungen und Sätze planen.</string>
     <string name="home_change_routine">Training ändern</string>
     <string name="home_last_session">Zuletzt • %1$s</string>
+    <string name="home_start_phoenix_cycle">Zyklus auf Phoenix Trainer starten</string>
+    <string name="home_p1_saved_plan">Gespeicherte Routine ohne Zyklusanpassungen.</string>
+    <string name="home_choose_p1_plan">Oder eine gespeicherte Routine für P1 Max wählen.</string>
 </resources>

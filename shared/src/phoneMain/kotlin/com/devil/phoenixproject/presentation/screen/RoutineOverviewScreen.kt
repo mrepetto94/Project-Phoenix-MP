@@ -272,8 +272,16 @@ fun RoutineOverviewScreen(navController: NavController, viewModel: MainViewModel
 
     var choosingTrainer by remember(routine.id) { mutableStateOf(false) }
     var showingP1 by remember(routine.id) { mutableStateOf(false) }
+    if (choosingTrainer || showingP1) {
+        val owner = LocalOverviewDialog.current
+        DisposableEffect(owner, showingP1) {
+            owner?.value = if (showingP1) TrainerDialog.P1_MAX else TrainerDialog.CHOOSE
+            onDispose { owner?.value = null }
+        }
+    }
     if (choosingTrainer) {
         TrainerChoiceDialog(
+            p1Detail = stringResource(Res.string.p1_whole_routine),
             onP1Max = {
                 choosingTrainer = false
                 showingP1 = true

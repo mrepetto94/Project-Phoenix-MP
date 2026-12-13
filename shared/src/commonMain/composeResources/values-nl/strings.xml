@@ -139,6 +139,7 @@
     <string name="settings_version">Versie: %1$s</string>
     <string name="settings_language">Taal</string>
     <string name="settings_language_help">Help vertalingen te verbeteren</string>
+    <string name="p1_whole_routine">Begin bij de eerste set van de routine. Wijzigingen op dit scherm gelden niet.</string>
     <string name="p1_choose_trainer">Kies je toestel</string>
     <string name="p1_other_trainer">Ander toestel</string>
     <string name="p1_free">Vrij trainen</string>
@@ -2409,4 +2410,7 @@
     <string name="home_routine_hint">Plan oefeningen en sets.</string>
     <string name="home_change_routine">Training wijzigen</string>
     <string name="home_last_session">Laatste training • %1$s</string>
+    <string name="home_start_phoenix_cycle">Cyclus starten op Phoenix Trainer</string>
+    <string name="home_p1_saved_plan">Opgeslagen routine zonder cyclusaanpassingen.</string>
+    <string name="home_choose_p1_plan">Of kies een opgeslagen routine voor de P1 Max.</string>
 </resources>

@@ -129,6 +129,7 @@
     <string name="settings_version">Version: %1$s</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_help">Help improve translations</string>
+    <string name="p1_whole_routine">Start at set 1 of the routine. Edits made on this screen do not apply.</string>
     <string name="p1_choose_trainer">Choose your trainer</string>
     <string name="p1_other_trainer">Other trainer</string>
     <string name="p1_free">Free training</string>
@@ -2405,4 +2406,7 @@
     <string name="home_routine_hint">Plan exercises and sets.</string>
     <string name="home_change_routine">Change workout</string>
     <string name="home_last_session">Last session • %1$s</string>
+    <string name="home_start_phoenix_cycle">Start cycle on Phoenix Trainer</string>
+    <string name="home_p1_saved_plan">Saved routine without cycle adjustments.</string>
+    <string name="home_choose_p1_plan">Or choose a saved routine for P1 Max.</string>
 </resources>

@@ -72,6 +72,13 @@ class GlassPhoneRenderTest {
             }, 0L, true,
         )
         val request = CycleStartRequest(routine.id, cycle.id, 5)
+        val independent = Routine(
+            "separate", "Upper B", createdAt = 0,
+            exercises = listOf(RoutineExercise(
+                id = "row", exercise = Exercise("Row", "Back", equipment = "HANDLES"),
+                orderIndex = 0, weightPerCableKg = 6f, setReps = listOf(10, 8),
+            )),
+        )
         var selections = 0
         val connections = mutableListOf<String?>()
         val launches = mutableListOf<CycleStartRequest>()
@@ -81,6 +88,7 @@ class GlassPhoneRenderTest {
                     HomeLaunchPad(
                         cycle, 5, "Pull B", routine, request, { launches.add(it) }, {}, "profile", {}, {}, {},
                         { selections++ }, onConnectP1 = { connections.add(it) }, completedCycleDays = setOf(1, 2, 3, 4),
+                        choices = listOf(independent, independent.copy(id = routine.id, name = routine.name)),
                     )
                 }
             }
@@ -94,8 +102,21 @@ class GlassPhoneRenderTest {
         rule.onNodeWithText("Connetti P1 Max").performClick()
         assertEquals(listOf<String?>(null), connections)
         assertEquals(0, launches.size)
-        rule.onNodeWithText("Avvia allenamento").performClick()
+        rule.onNodeWithText("Allenamento libero").performClick()
+        rule.onNodeWithText("Upper B").performClick()
+        rule.onNodeWithText("Routine salvata senza modifiche del ciclo.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Anteprima").performClick()
+        rule.onNodeWithText("Serie 1 • 10 rip. • 6 kg per cavo • 60s recupero").assertIsDisplayed()
+        assertEquals(listOf<String?>(null), connections)
+        assertEquals(0, launches.size)
+        rule.saveScreen("glass-cycle-p1.png")
+        rule.onNodeWithText("Anteprima").performClick()
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        assertEquals(listOf<String?>(null, independent.id), connections)
+        assertEquals(0, launches.size)
+        rule.onNodeWithText("Avvia ciclo su Phoenix Trainer").performClick()
         assertEquals(listOf(request), launches)
+        assertEquals(listOf<String?>(null, independent.id), connections)
     }
 
     @Test fun choosingRoutineIsOfflineUntilExplicitConnect() {

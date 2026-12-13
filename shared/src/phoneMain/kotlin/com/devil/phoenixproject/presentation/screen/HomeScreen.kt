@@ -101,7 +101,9 @@ import projectphoenix.shared.generated.resources.p1_connect_direct
 import projectphoenix.shared.generated.resources.cd_strength_assessment_cta
 import projectphoenix.shared.generated.resources.strength_assessment_cta_title
 import projectphoenix.shared.generated.resources.cd_rest_day
-import projectphoenix.shared.generated.resources.cd_start_workout
+import projectphoenix.shared.generated.resources.home_start_phoenix_cycle
+import projectphoenix.shared.generated.resources.home_p1_saved_plan
+import projectphoenix.shared.generated.resources.home_choose_p1_plan
 import projectphoenix.shared.generated.resources.cd_streak
 import projectphoenix.shared.generated.resources.cd_workout_completed
 import projectphoenix.shared.generated.resources.insights_this_week
@@ -126,7 +128,6 @@ import projectphoenix.shared.generated.resources.home_recent_activity_time_patte
 import projectphoenix.shared.generated.resources.home_workout_session_fallback
 import projectphoenix.shared.generated.resources.just_lift
 import projectphoenix.shared.generated.resources.nav_single_exercise
-import projectphoenix.shared.generated.resources.start_workout
 import projectphoenix.shared.generated.resources.weekday_initial_fri
 import projectphoenix.shared.generated.resources.weekday_initial_mon
 import projectphoenix.shared.generated.resources.weekday_initial_sat
@@ -315,14 +316,7 @@ internal fun HomeLaunchPad(
     var choosing by remember(assessmentProfileId, activeCycle?.id) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val canStartCycle = runnableCycleStart != null
-    val connect = onConnectP1.takeUnless { canStartCycle }
-    val launchDescription = stringResource(
-        when {
-            canStartCycle -> Res.string.cd_start_workout
-            connect != null -> Res.string.p1_connect_direct
-            else -> Res.string.home_cd_open_just_lift
-        },
-    )
+    val connect = onConnectP1
     Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing)) {
         if (activeCycle != null && runnableCycleStart != null && currentRoutine != null) {
             HomeTrainingFocus(
@@ -353,6 +347,18 @@ internal fun HomeLaunchPad(
             )
         }
 
+        // Cycle progression and resume belong to Phoenix Trainer. The independent
+        // P1 picker below always starts in free mode, even on a scheduled day.
+        if (runnableCycleStart != null) {
+            PhoenixButton(
+                label = stringResource(Res.string.home_start_phoenix_cycle),
+                onClick = { onStartCycleWorkout(runnableCycleStart) },
+                modifier = Modifier.fillMaxWidth(),
+                style = if (connect == null) PhoenixButtonStyle.Primary else PhoenixButtonStyle.Secondary,
+                icon = Icons.Default.PlayArrow,
+                height = Spacing.huge + Spacing.small,
+            )
+        }
         if (connect != null) {
             val plan = remember(picked) { picked?.let { InnodigymP1Routine.from(it) } }
             val title = picked?.name ?: stringResource(Res.string.p1_free)
@@ -365,17 +371,29 @@ internal fun HomeLaunchPad(
                 exercises + " • " + sets
             }
             val canChoose = choices.isNotEmpty()
-            HomeTrainingFocus(
-                title = title,
-                detail = detail,
-                today = today,
-                trainingDays = trainingDays,
-                expanded = if (canChoose) choosing else null,
-                actionLabel = if (canChoose) stringResource(
-                    if (picked == null) Res.string.nav_choose_workout else Res.string.home_change_routine,
-                ) else null,
-                onClick = if (canChoose) ({ choosing = !choosing }) else null,
-            )
+            if (canStartCycle) {
+                // Show just one dial. The cycle and the selected saved routine may have
+                // the same name, but only the stock route includes cycle adjustments.
+                val explanation = if (picked == null) stringResource(Res.string.home_choose_p1_plan) else
+                    detail + "\n" + stringResource(Res.string.home_p1_saved_plan)
+                if (canChoose) {
+                    HomeDisclosure(title, explanation, choosing) { choosing = !choosing }
+                } else {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                }
+            } else {
+                HomeTrainingFocus(
+                    title = title,
+                    detail = detail,
+                    today = today,
+                    trainingDays = trainingDays,
+                    expanded = if (canChoose) choosing else null,
+                    actionLabel = if (canChoose) stringResource(
+                        if (picked == null) Res.string.nav_choose_workout else Res.string.home_change_routine,
+                    ) else null,
+                    onClick = if (canChoose) ({ choosing = !choosing }) else null,
+                )
+            }
             if (choosing && canChoose) {
                 // Rank by local history only. A recommendation never changes the connected plan.
                 val byRecency = remember(choices, lastUsed) { choices.sortedByDescending { lastUsed[it.id] } }
@@ -409,22 +427,19 @@ internal fun HomeLaunchPad(
             }
         }
 
-        PhoenixButton(
-            label = if (connect != null) launchDescription else stringResource(
-                if (canStartCycle) Res.string.start_workout else Res.string.just_lift,
-            ),
-            onClick = {
-                when {
-                    runnableCycleStart != null -> onStartCycleWorkout(runnableCycleStart)
-                    connect != null -> connect(picked?.id)
-                    else -> onJustLift()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = launchDescription },
-            style = PhoenixButtonStyle.Primary,
-            icon = if (connect != null) Icons.Default.Bluetooth else Icons.Default.PlayArrow,
-            height = Spacing.huge + Spacing.small,
-        )
+        if (connect != null || !canStartCycle) {
+            val description = stringResource(
+                if (connect != null) Res.string.p1_connect_direct else Res.string.home_cd_open_just_lift,
+            )
+            PhoenixButton(
+                label = if (connect != null) description else stringResource(Res.string.just_lift),
+                onClick = { if (connect != null) connect(picked?.id) else onJustLift() },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
+                style = PhoenixButtonStyle.Primary,
+                icon = if (connect != null) Icons.Default.Bluetooth else Icons.Default.PlayArrow,
+                height = Spacing.huge + Spacing.small,
+            )
+        }
 
         val actions = buildHomeShortcutActions(
             onSingleExercise = onSingleExercise,
@@ -444,17 +459,6 @@ internal fun HomeLaunchPad(
                 detail = if (connect != null && choices.isEmpty()) stringResource(Res.string.home_routine_hint) else null,
             )
             HomeSeparator()
-            if (canStartCycle && onConnectP1 != null) {
-                // A standalone P1 connection must not silently apply a cycle's modified prescription.
-                HomeShortcutRow(
-                    label = stringResource(Res.string.p1_connect_direct),
-                    description = stringResource(Res.string.p1_connect_direct),
-                    icon = Icons.Default.Bluetooth,
-                    onClick = { onConnectP1(null) },
-                    detail = stringResource(Res.string.p1_free),
-                )
-                HomeSeparator()
-            }
             if (canStartCycle || connect != null) {
                 HomeShortcutRow(
                     label = stringResource(Res.string.just_lift),
