@@ -38,7 +38,7 @@ final class P1LiveActivityBridge: NSObject {
         else { return }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(wrist(_:)), name: .init("P1Watch.snapshot"), object: nil)
-        center.addObserver(self, selector: #selector(perform(_:)), name: .init("P1LiveActivity.action"), object: nil)
+        center.addObserver(self, selector: #selector(handleLiveControl(_:)), name: .init("P1LiveActivity.action"), object: nil)
         center.addObserver(self, selector: #selector(receive(_:)), name: .init("P1LiveActivity.update"), object: nil)
         center.addObserver(self, selector: #selector(close), name: .init("P1LiveActivity.end"), object: nil)
         center.addObserver(self, selector: #selector(resign), name: UIApplication.willResignActiveNotification, object: nil)
@@ -129,7 +129,7 @@ final class P1LiveActivityBridge: NSObject {
         return Control(action: "prepare", token: token, value: kg)
     }
 
-    @objc private func perform(_ note: Notification) {
+    @objc private func handleLiveControl(_ note: Notification) {
         guard let request = note.object as? P1ActivityRequest,
               let state = note.userInfo as? [String: String],
               let session, let control, last?.control == control,

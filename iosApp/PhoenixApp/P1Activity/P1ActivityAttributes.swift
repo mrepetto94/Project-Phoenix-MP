@@ -34,7 +34,7 @@ nonisolated struct P1ActivityAttributes: ActivityAttributes {
 // Both targets compile the intent. Only the live phone process has a listener.
 // No Siri/Shortcuts surface and no foreground launch on a stale interaction.
 @available(iOS 18.0, *)
-nonisolated struct P1ActivityIntent: LiveActivityIntent {
+struct P1ActivityIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "Serie P1" }
     static var isDiscoverable: Bool { false }
     static var openAppWhenRun: Bool { false }

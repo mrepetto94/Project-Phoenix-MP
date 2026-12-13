@@ -28,6 +28,7 @@ class InnodigymP1FullSetTest {
         var failure: Exception? = null
         val starts = mutableListOf<Long>()
         val stops = mutableListOf<Long>()
+        val configurations = mutableListOf<Int>()
         val states = mutableListOf<InnodigymP1ControlState>()
         val latest get() = states.last()
         var onLinkFailure: () -> Unit = {}
@@ -38,28 +39,40 @@ class InnodigymP1FullSetTest {
             InnodigymP1Mode.Standard.code, listOf(load, load, 49, 49), listOf(9, 9), phase, phase,
         )
 
+        private suspend fun write(bytes: ByteArray) {
+            when {
+                bytes.contentEquals(InnodigymP1Control.start()) -> {
+                    beforeWrite(true)
+                    starts.add(scope.testScheduler.currentTime)
+                    active = true
+                }
+                bytes.contentEquals(InnodigymP1Control.stop()) -> {
+                    stops.add(scope.testScheduler.currentTime)
+                    beforeWrite(false)
+                    active = false
+                }
+                bytes.contentEquals(InnodigymP1Control.configure(InnodigymP1Mode.Standard, 30)) -> {
+                    configurations.add(30)
+                    load = 30
+                }
+                bytes.contentEquals(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST) -> Unit
+                else -> error("Unexpected command")
+            }
+        }
+
+        // Keep the existing local tests instantaneous. Wrist writes always
+        // cross the real pacing and revocation boundary, with a fake radio.
+        val guarded = InnodigymP1ControlTransport(::write, Channel(Channel.UNLIMITED), scope.testScheduler.timeSource)
+
         val job = scope.launch {
             try {
                 runInnodigymP1Control(
                     sample(), commands,
-                    { bytes ->
-                        when {
-                            bytes.contentEquals(InnodigymP1Control.start()) -> {
-                                beforeWrite(true)
-                                starts.add(scope.testScheduler.currentTime)
-                                active = true
-                            }
-                            bytes.contentEquals(InnodigymP1Control.stop()) -> {
-                                stops.add(scope.testScheduler.currentTime)
-                                beforeWrite(false)
-                                active = false
-                            }
-                            else -> error("Unexpected command")
-                        }
-                    },
+                    ::write,
                     { read() },
                     { states.add(it) },
                     { onLinkFailure() },
+                    sendIfCurrent = guarded::sendIfCurrent,
                 )
             } catch (e: IllegalStateException) {
                 failure = e
@@ -109,6 +122,7 @@ class InnodigymP1FullSetTest {
         rig.arm()
         repeat(2) {
             rig.send(wrist)
+            advanceTimeBy(301)
             assertTrue(rig.latest.runningConfirmed)
             rig.send(stop)
             assertTrue(rig.latest.canStartSet)
@@ -149,6 +163,44 @@ class InnodigymP1FullSetTest {
         assertEquals(1, rig.starts.size)
         assertEquals(wrist, rig.latest.processed)
         rig.finish()
+    }
+
+    @Test fun wristRevocationDuringPacingPreventsBothStartAndLoadChange() = runTest {
+        for (start in listOf(true, false)) {
+            val rig = Rig(this)
+            rig.arm()
+            rig.guarded.send(InnodigymP1Parser.EQUIPMENT_STATUS_REQUEST)
+            var valid = true
+            val action = if (start) InnodigymP1Action.StartSet(20, true) { valid }
+                else InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 30, { valid }, previousDeciKg = 20)
+            rig.send(action)
+            advanceTimeBy(299)
+            valid = false
+            advanceTimeBy(2)
+            assertEquals(1, rig.starts.size)
+            assertEquals(1, rig.stops.size)
+            assertTrue(rig.configurations.isEmpty())
+            assertEquals(action, rig.latest.processed)
+            assertTrue(rig.latest.canStartSet)
+            rig.finish()
+        }
+    }
+
+    @Test fun wristConfigureRequiresPreviousLoadAndRespectsManualChangesOnEitherCable() = runTest {
+        for (loads in listOf(20 to 30, 30 to 20, 40 to 40, 20 to 20)) {
+            val rig = Rig(this)
+            rig.arm()
+            rig.send(InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 30, { true }))
+            assertTrue(rig.configurations.isEmpty())
+            var reads = 0
+            rig.read = {
+                if (reads++ == 0) rig.sample().copy(loadFieldsRaw = listOf(loads.first, loads.second, 49, 49))
+                else rig.sample()
+            }
+            rig.send(InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 30, { true }, previousDeciKg = 20))
+            assertEquals(if (loads == 20 to 20) listOf(30) else emptyList(), rig.configurations)
+            rig.finish()
+        }
     }
 
     @Test fun neitherExpiryNorIdleStopNorManualStopAtHigherLoadArmsASet() = runTest {
