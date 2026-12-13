@@ -311,7 +311,7 @@ class GlassPhoneRenderTest {
             }
         }
         rule.saveScreen("$name.png")
-        if (scale == 1f) rule.onNodeWithText("Le serie sulla P1 Max non vengono salvate.").assertIsDisplayed()
+        if (scale == 1f) rule.onNodeWithText("Conferma le ripetizioni per salvare ogni serie.").assertIsDisplayed()
         val action = rule.onNodeWithText(if (scale > 1f) "P1 Max verbinden" else "Connetti P1 Max")
         val bounds = action.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
         action.performClick()

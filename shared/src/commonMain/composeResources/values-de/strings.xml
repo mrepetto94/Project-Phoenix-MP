@@ -11,10 +11,8 @@
      Brand/mode terms like "Phoenix", "Just Lift", "Old School", "Pump", "TUT", "Echo", "AMRAP", "1RM" stay consistent.
 -->
 <resources>
-    <string name="p1_back_to_setup">Zurück zur Satzeinstellung</string>
     <string name="p1_reported_load">An der P1 Max • %1$d kg pro Kabel • %2$s</string>
     <string name="p1_awaiting_machine">Warten auf die P1 Max…</string>
-    <string name="p1_matches_machine">Wie an der P1 Max</string>
     <string name="p1_load_draft">Noch nicht übernommen</string>
     <string name="p1_rest">Pause</string>
 
@@ -153,19 +151,35 @@
     <string name="p1_choose_trainer">Trainingsgerät auswählen</string>
     <string name="p1_other_trainer">Anderes Gerät</string>
     <string name="p1_free">Freies Training</string>
-    <string name="p1_mark_set">Satz abhaken</string>
     <string name="p1_needs_load">Zulässige Last für diesen Satz wählen.</string>
-    <string name="p1_temporary">P1 Max speichert keine Sätze.</string>
     <string name="p1_mode_availability">Start nur im Standardmodus. Andere Modi lassen sich nur einstellen.</string>
     <string name="p1_setup_only">Nur Einrichtung. Start nur im Standardmodus.</string>
     <string name="p1_unverified">Zählung nicht bestätigt</string>
     <string name="p1_counters">Seile · %1$d / %2$d Wdh.</string>
     <string name="p1_previous">Letzter Satz</string>
     <string name="p1_wait_reps">Warte auf letzte Wiederholungen…</string>
-    <string name="p1_trial_long">Start · max. 15 s</string>
-    <string name="p1_safety_long">Halte den physischen Stopp in Reichweite. Der Standardtest dauert bis zu 15 Sekunden. Verwende bei Verbindungsverlust den physischen Stopp.</string>
-    <string name="p1_trial">Start · max. 10 s</string>
-    <string name="p1_local">Manuelle Sätze. Fortschritt bis zum Schließen verfügbar.</string>
+    <string name="p1_stop_warning">Verwende den physischen Stopp, wenn die Verbindung abbricht.</string>
+    <string name="p1_stopping">Warten auf den Stillstand des Geräts…</string>
+    <string name="p1_actual_reps">Ausgeführte Wiederholungen</string>
+    <string name="p1_enter_reps">Gib die ausgeführten Wiederholungen ein.</string>
+    <string name="p1_add_rep">Eine Wiederholung hinzufügen</string>
+    <string name="p1_remove_rep">Eine Wiederholung abziehen</string>
+    <string name="p1_less_rest">Pause um 15 Sekunden kürzen</string>
+    <string name="p1_more_rest">Pause um 15 Sekunden verlängern</string>
+    <string name="p1_check_title">Stopp prüfen</string>
+    <string name="p1_prepare_check">2 kg pro Kabel einstellen</string>
+    <string name="p1_check_info">Starte bei jeder Verbindung einmal den Test mit 2 kg pro Kabel. Tippe auf „Stopp“, sobald „Widerstand aktiv“ erscheint. Wiederhole den Test, wenn die Zeit abläuft.</string>
+    <string name="p1_physical_ready">Ich habe den physischen Stopp geprüft und kann ihn erreichen</string>
+    <string name="p1_check_trial">Test starten · 10 s</string>
+    <string name="p1_start_set">Satz starten</string>
+    <string name="p1_full_limit">Automatischer Stopp wird nach %1$d Min. angefordert</string>
+    <string name="p1_save_failed">Satz nicht gespeichert. Versuche es mit denselben Werten erneut.</string>
+    <string name="p1_saved_sets">Gespeicherte Sätze · %1$d</string>
+    <string name="p1_log_manual">Satz manuell erfassen</string>
+    <string name="p1_verified">Stopp geprüft</string>
+    <string name="p1_training_hint">Bestätige die Wiederholungen, um den Satz zu speichern.</string>
+    <string name="p1_check_failed">Stopp nicht bestätigt. Wiederhole den Test.</string>
+    <string name="p1_end_review">Satz verwerfen</string>
     <string name="p1_running">Widerstand aktiv</string>
     <string name="p1_connect_direct">P1 Max verbinden</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
@@ -1333,7 +1347,7 @@ WIR GEWÄHRLEISTEN NICHT, DASS DIE FUNKTIONEN DER ANWENDUNG DEINEN ANFORDERUNGEN
     <string name="insights_volume_history_so_what">Steigere das Volumen schrittweise (5–10 % pro Woche), um Überlastung zu vermeiden.</string>
     <string name="insights_mode_dist_so_what">Nutze die Modusverteilung, um Abwechslung zwischen Echo, Old School und Spezialmodi sicherzustellen.</string>
     <string name="insights_no_insights_title">Noch kein Training erfasst</string>
-    <string name="insights_no_insights_message">Importiere deinen Verlauf, um Sätze, Wiederholungen und Gewichte zu sehen.</string>
+    <string name="insights_no_insights_message">Bestätige deinen ersten Satz auf der P1 Max oder importiere deinen Trainingsverlauf, um ihn hier zu sehen.</string>
     <string name="smart_insights_readiness_title">Trainingsbereitschaft</string>
     <string name="smart_insights_readiness_time">Akut 7 T. vs. Chronisch 28 T.</string>
     <string name="smart_insights_readiness_so_what">Passe die Intensität an oder priorisiere Erholung, wenn die Bereitschaft sinkt.</string>

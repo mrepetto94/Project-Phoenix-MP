@@ -9,6 +9,7 @@ import com.juul.kable.DiscoveredDescriptor
 import com.juul.kable.DiscoveredService
 import com.juul.kable.Peripheral
 import com.juul.kable.WriteType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -118,6 +119,21 @@ class InnodigymP1DiagnosticsTest {
 
         assertIs<InnodigymP1DiagnosticResult.ReadFailed>(diagnostics.probe())
         assertFalse(fake.scope.isActive)
+    }
+
+    @Test
+    fun cancelledRadioOperationOnALiveScreenSurfacesALinkFailure() = runTest {
+        val fake = CompositionGattFake(advertisement, StandardTestDispatcher(testScheduler))
+        fake.profileOverride = listOf(profile())
+        val peripheral = object : Peripheral by fake {
+            override suspend fun write(characteristic: Characteristic, data: ByteArray, writeType: WriteType) {
+                throw CancellationException("Radio disconnected")
+            }
+        }
+        val scanner = BleScannerCoordinator(backgroundScope) { flowOf(advertisement) }
+        val diagnostics = InnodigymP1Diagnostics(scanner, BluetoothReadiness { true }) { peripheral }
+        assertIs<InnodigymP1DiagnosticResult.ReadFailed>(diagnostics.probe())
+        assertEquals(1, fake.disconnectCalls)
     }
 
     @Test

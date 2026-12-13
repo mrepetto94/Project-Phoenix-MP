@@ -271,11 +271,11 @@ fun RoutineOverviewScreen(navController: NavController, viewModel: MainViewModel
     }
 
     var choosingTrainer by remember(routine.id) { mutableStateOf(false) }
-    var showingP1 by remember(routine.id) { mutableStateOf(false) }
-    if (choosingTrainer || showingP1) {
+    val openP1 = LocalOpenP1Routine.current
+    if (choosingTrainer) {
         val owner = LocalOverviewDialog.current
-        DisposableEffect(owner, showingP1) {
-            owner?.value = if (showingP1) TrainerDialog.P1_MAX else TrainerDialog.CHOOSE
+        DisposableEffect(owner) {
+            owner?.value = TrainerDialog.CHOOSE
             onDispose { owner?.value = null }
         }
     }
@@ -284,7 +284,7 @@ fun RoutineOverviewScreen(navController: NavController, viewModel: MainViewModel
             p1Detail = stringResource(Res.string.p1_whole_routine),
             onP1Max = {
                 choosingTrainer = false
-                showingP1 = true
+                openP1?.invoke(routine)
             },
             onOtherTrainer = {
                 choosingTrainer = false
@@ -293,10 +293,6 @@ fun RoutineOverviewScreen(navController: NavController, viewModel: MainViewModel
             onDismiss = { choosingTrainer = false },
         )
     }
-    if (showingP1) {
-        InnodigymP1WorkoutDialog(viewModel, onDismiss = { showingP1 = false }, initialRoutine = routine)
-    }
-
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
         bottomBar = {

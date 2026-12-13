@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- French (Français) -->
 <resources>
-    <string name="p1_back_to_setup">Revenir aux réglages de la série</string>
     <string name="p1_reported_load">Sur la P1 Max • %1$d kg par câble • %2$s</string>
     <string name="p1_awaiting_machine">En attente de la P1 Max…</string>
-    <string name="p1_matches_machine">Identique à la P1 Max</string>
     <string name="p1_load_draft">À appliquer</string>
     <string name="p1_rest">Repos</string>
 
@@ -143,19 +141,35 @@
     <string name="p1_choose_trainer">Choisir la machine</string>
     <string name="p1_other_trainer">Autre machine</string>
     <string name="p1_free">Entraînement libre</string>
-    <string name="p1_mark_set">Valider la série</string>
     <string name="p1_needs_load">Choisissez une charge compatible pour cette série.</string>
-    <string name="p1_temporary">Les séries sur la P1 Max ne sont pas enregistrées.</string>
     <string name="p1_mode_availability">Seul le mode Standard permet de démarrer une série. Les autres modes servent uniquement au réglage.</string>
     <string name="p1_setup_only">Réglage seul. Démarrage disponible en mode Standard.</string>
     <string name="p1_unverified">Comptage non confirmé</string>
     <string name="p1_counters">Câbles · %1$d / %2$d répétitions</string>
     <string name="p1_previous">Dernière série</string>
     <string name="p1_wait_reps">En attente des dernières répétitions…</string>
-    <string name="p1_trial_long">Démarrer · 15 s max</string>
-    <string name="p1_safety_long">Gardez l’arrêt physique à portée de main. Le test standard dure jusqu’à 15 secondes. Utilisez l’arrêt physique si la connexion est perdue.</string>
-    <string name="p1_trial">Démarrer · 10 s max</string>
-    <string name="p1_local">Séries manuelles. La progression reste disponible jusqu’à la fermeture.</string>
+    <string name="p1_stop_warning">Utilisez l’arrêt physique si la connexion est perdue.</string>
+    <string name="p1_stopping">En attente de l’arrêt de la machine…</string>
+    <string name="p1_actual_reps">Répétitions effectuées</string>
+    <string name="p1_enter_reps">Saisissez les répétitions effectuées.</string>
+    <string name="p1_add_rep">Ajouter une répétition</string>
+    <string name="p1_remove_rep">Retirer une répétition</string>
+    <string name="p1_less_rest">Réduire le repos de 15 secondes</string>
+    <string name="p1_more_rest">Prolonger le repos de 15 secondes</string>
+    <string name="p1_check_title">Vérifier l’arrêt</string>
+    <string name="p1_prepare_check">Régler à 2 kg par câble</string>
+    <string name="p1_check_info">À chaque connexion, lancez le test à 2 kg par câble. Dès que « Résistance active » apparaît, touchez « Arrêter ». Si le temps est écoulé, répétez le test.</string>
+    <string name="p1_physical_ready">J’ai vérifié l’arrêt physique et il est à portée de main</string>
+    <string name="p1_check_trial">Lancer le test · 10 s</string>
+    <string name="p1_start_set">Démarrer la série</string>
+    <string name="p1_full_limit">Demande d’arrêt automatique après %1$d min</string>
+    <string name="p1_save_failed">Série non enregistrée. Réessayez avec les mêmes données.</string>
+    <string name="p1_saved_sets">Séries enregistrées · %1$d</string>
+    <string name="p1_log_manual">Saisir la série manuellement</string>
+    <string name="p1_verified">Arrêt vérifié</string>
+    <string name="p1_training_hint">Confirmez les répétitions pour enregistrer chaque série.</string>
+    <string name="p1_check_failed">Arrêt non vérifié. Répétez le test.</string>
+    <string name="p1_end_review">Ignorer la série</string>
     <string name="p1_running">Résistance active</string>
     <string name="p1_connect_direct">Connecter P1 Max</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
@@ -1307,7 +1321,7 @@
     <string name="insights_volume_history_so_what">Augmentez le volume progressivement (5 à 10 % par semaine) pour éviter la fatigue excessive.</string>
     <string name="insights_mode_dist_so_what">Utilisez la répartition des modes pour vérifier la variété entre Echo, Old School et les modes spécialisés.</string>
     <string name="insights_no_insights_title">Aucun entraînement enregistré</string>
-    <string name="insights_no_insights_message">Importez votre historique pour retrouver vos séries, répétitions et charges.</string>
+    <string name="insights_no_insights_message">Confirmez votre première série sur la P1 Max ou importez votre historique pour voir vos entraînements ici.</string>
     <string name="smart_insights_readiness_title">Préparation à l'entraînement</string>
     <string name="smart_insights_readiness_time">Aigu 7 j vs Chronique 28 j</string>
     <string name="smart_insights_readiness_so_what">Ajustez l'intensité ou privilégiez la récupération lorsque la préparation baisse.</string>

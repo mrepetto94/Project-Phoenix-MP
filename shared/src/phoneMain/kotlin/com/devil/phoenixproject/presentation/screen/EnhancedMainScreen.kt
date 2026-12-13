@@ -485,6 +485,12 @@ fun EnhancedMainScreen(
         CompositionLocalProvider(
             LocalGlassControls provides if (blockNativeControls) null else glassControls,
             LocalOverviewDialog provides overviewDialog,
+            LocalOpenP1Routine provides { routine ->
+                if (routine.profileId == readyProfileId && !switchingInFlight && !machineSafetyRecoveryInProgress) {
+                    requestedRoutine = routine
+                    trainerDialog = TrainerDialog.P1_MAX
+                }
+            },
             LocalTopBarActions provides topBarActions,
             LocalWindowSizeClass provides windowSizeClass,
             LocalPlatformAccessibilitySettings provides platformAccessibilitySettings,
@@ -531,6 +537,7 @@ fun EnhancedMainScreen(
             }
 
             Scaffold(
+                modifier = if (trainerDialog == TrainerDialog.P1_MAX) Modifier.clearAndSetSemantics {} else Modifier,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = {
                     SnackbarHost(hostState = snackbarHostState)
@@ -768,10 +775,9 @@ fun EnhancedMainScreen(
                     },
                     onDismiss = { trainerDialog = null },
                 )
-                TrainerDialog.P1_MAX -> InnodigymP1WorkoutDialog(
+                TrainerDialog.P1_MAX -> P1TrainingScreen(
                     viewModel = viewModel,
                     initialRoutine = requestedRoutine,
-                    useLoadedRoutine = false,
                     onDismiss = { trainerDialog = null },
                 )
                 null -> Unit
@@ -1280,6 +1286,10 @@ private fun SyncStatusIcon(syncState: SyncState, isAuthenticated: Boolean, lastS
 }
 
 internal enum class TrainerDialog { CHOOSE, P1_MAX }
+
+internal val LocalOpenP1Routine = androidx.compose.runtime.staticCompositionLocalOf<
+    ((com.devil.phoenixproject.domain.model.Routine) -> Unit)?
+> { null }
 
 // The shell owns the sole wake lock even when a child screen presents the P1.
 internal val LocalOverviewDialog = androidx.compose.runtime.staticCompositionLocalOf<

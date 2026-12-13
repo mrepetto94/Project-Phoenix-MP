@@ -5,17 +5,22 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
+/** Deadline to request Stop. A BLE timeout cannot guarantee a physical stop. */
+internal const val P1_SET_LIMIT_SECONDS = 180
+
 internal sealed interface InnodigymP1Action {
     data class Configure(val mode: InnodigymP1Mode, val rawLoad: Int) : InnodigymP1Action
     data object Start : InnodigymP1Action
     data class StartAt(val expectedRawLoad: Int, val extended: Boolean = false) : InnodigymP1Action
+    data class StartSet(val expectedRawLoad: Int, val physicalStopVerified: Boolean) : InnodigymP1Action
     data object Stop : InnodigymP1Action
 }
 
@@ -23,19 +28,30 @@ internal data class InnodigymP1ControlState(
     val telemetry: InnodigymP1Parser.WorkoutTelemetry,
     val mayBeRunning: Boolean,
     val processed: InnodigymP1Action? = null,
+    val setArmed: Boolean = false,
+    val stopping: Boolean = false,
 ) {
     val canConfigure: Boolean
-        get() = !mayBeRunning && telemetry.isAtRest() && telemetry.modeRaw == telemetry.secondModeRaw
+        get() = !mayBeRunning && !stopping && telemetry.isAtRest() && telemetry.modeRaw == telemetry.secondModeRaw
 
     val canStart: Boolean
-        get() = canConfigure && telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
-            telemetry.loadFieldsRaw[0] in InnodigymP1Mode.Standard.observedLoads &&
-            telemetry.loadFieldsRaw[0] == telemetry.loadFieldsRaw[1]
+        get() = canConfigure && telemetry.hasStandardLoad(telemetry.loadFieldsRaw[0])
+
+    val canStartSet: Boolean
+        get() = setArmed && canStart
+
+    val runningConfirmed: Boolean
+        get() = mayBeRunning && !stopping && telemetry.phaseOneRaw == 4 && telemetry.phaseTwoRaw == 4
 }
 
 private fun InnodigymP1Parser.WorkoutTelemetry.isAtRest(): Boolean =
     // During ramp-up the load fields may still be 49 even when both phases report 4.
     phaseOneRaw == 2 && phaseTwoRaw == 2 && loadFieldsRaw[2] == 49 && loadFieldsRaw[3] == 49
+
+private fun InnodigymP1Parser.WorkoutTelemetry.hasStandardLoad(expected: Int): Boolean =
+    modeRaw == InnodigymP1Mode.Standard.code && secondModeRaw == modeRaw &&
+        expected in InnodigymP1Mode.Standard.observedLoads &&
+        loadFieldsRaw[0] == expected && loadFieldsRaw[1] == expected
 
 internal suspend fun runInnodigymP1Control(
     initial: InnodigymP1Parser.WorkoutTelemetry,
@@ -46,35 +62,33 @@ internal suspend fun runInnodigymP1Control(
 ) {
     var telemetry = initial
     var mayBeRunning = false
-    fun publish(processed: InnodigymP1Action? = null) =
-        onState(InnodigymP1ControlState(telemetry, mayBeRunning, processed))
+    var stopping = false
+    // Connection-local only. A reconnect must prove the release path again.
+    var setArmed = false
+    fun state(processed: InnodigymP1Action? = null) =
+        InnodigymP1ControlState(telemetry, mayBeRunning, processed, setArmed, stopping)
 
     suspend fun awaitTelemetry(matches: (InnodigymP1Parser.WorkoutTelemetry) -> Boolean) {
         checkNotNull(withTimeoutOrNull(2_500) {
-            do {
+            telemetry = readTelemetry()
+            while (!matches(telemetry)) {
+                delay(1) // Keep the timeout cancellable even with buffered notifications.
                 telemetry = readTelemetry()
-            } while (!matches(telemetry))
+            }
             telemetry
         }) { "P1 Max did not confirm the requested state" }
     }
 
     suspend fun stop() {
+        stopping = true
+        onState(state())
+        // The transport discards pre-stop samples through the matching Stop ACK.
         send(InnodigymP1Control.stop())
         awaitTelemetry { it.isAtRest() }
         mayBeRunning = false
-    }
-
-    // Only Stop is meaningful during a set. Any other queued intent, including
-    // channel closure, interrupts the set rather than being replayed afterwards.
-    suspend fun readUnlessInterrupted(): InnodigymP1Parser.WorkoutTelemetry? = coroutineScope {
-        val reading = async(start = CoroutineStart.UNDISPATCHED) { readTelemetry() }
-        try {
-            select {
-                actions.onReceiveCatching { null }
-                reading.onAwait { it }
-            }
-        } finally {
-            reading.cancel()
+        stopping = false
+        while (actions.tryReceive().isSuccess) {
+            // Inputs arriving during shutdown belong to the old set, never the next one.
         }
     }
 
@@ -85,49 +99,102 @@ internal suspend fun runInnodigymP1Control(
         onTimeout(300L) { null }
     }
 
-    suspend fun runStandard(expectedRawLoad: Int, extended: Boolean = false) {
-        // Extra time is opt-in for a single trial at the minimum setting only.
-        if (extended && expectedRawLoad != 20) return
-        if (!InnodigymP1ControlState(telemetry, mayBeRunning).canStart ||
-            telemetry.loadFieldsRaw[0] != expectedRawLoad
-        ) return
+    var manualStop = false
+    fun interrupt(action: ChannelResult<InnodigymP1Action>) {
+        manualStop = action.getOrNull() == InnodigymP1Action.Stop && state().runningConfirmed
+    }
 
-        // Arm cleanup before writing because a write may reach the device even if it throws.
+    // Stop also preempts a start waiting in the paced writer. Once a start might
+    // have reached the radio we always request release, even if the write throws.
+    suspend fun <T : Any> unlessInterrupted(operation: suspend () -> T): T? = coroutineScope {
+        val pending = async(start = CoroutineStart.UNDISPATCHED) { operation() }
+        try {
+            select {
+                actions.onReceiveCatching {
+                    interrupt(it)
+                    null
+                }
+                pending.onAwait { it }
+            }
+        } finally {
+            pending.cancel()
+        }
+    }
+
+    suspend fun runStandard(
+        expectedRawLoad: Int,
+        extended: Boolean = false,
+        fullSet: Boolean = false,
+        freshCheck: Boolean = true,
+    ) {
+        if (extended && expectedRawLoad != 20) return
+        fun matches() = state().canStart && telemetry.loadFieldsRaw[0] == expectedRawLoad
+        if (!matches()) return
+        if (freshCheck) {
+            telemetry = unlessInterrupted(readTelemetry) ?: return
+            if (!matches()) return
+        }
+        manualStop = false
         mayBeRunning = true
-        publish()
-        withTimeoutOrNull(if (extended) 15.seconds else 10.seconds) {
-            send(InnodigymP1Control.start())
+        onState(state())
+        val limit = when {
+            fullSet -> P1_SET_LIMIT_SECONDS
+            extended -> 15
+            else -> 10
+        }
+        withTimeoutOrNull(limit.seconds) {
+            if (freshCheck) {
+                val queued = actions.tryReceive()
+                if (queued.isSuccess || queued.isClosed) return@withTimeoutOrNull
+                unlessInterrupted { send(InnodigymP1Control.start()) } ?: return@withTimeoutOrNull
+            } else {
+                send(InnodigymP1Control.start())
+            }
             val started = withTimeoutOrNull(2_500) confirmation@{
                 do {
-                    telemetry = readUnlessInterrupted() ?: return@confirmation false
-                } while (telemetry.phaseOneRaw != 4 || telemetry.phaseTwoRaw != 4)
+                    telemetry = unlessInterrupted(readTelemetry) ?: return@confirmation false
+                    check(telemetry.hasStandardLoad(expectedRawLoad)) { "P1 Max changed configuration during start" }
+                    if (!state().runningConfirmed) delay(1)
+                } while (!state().runningConfirmed)
                 true
             }
             checkNotNull(started) { "P1 Max did not confirm start" }
             if (!started) return@withTimeoutOrNull
             while (!telemetry.isAtRest()) {
-                check(telemetry.modeRaw == InnodigymP1Mode.Standard.code &&
-                    telemetry.secondModeRaw == telemetry.modeRaw &&
-                    telemetry.loadFieldsRaw.take(2) == listOf(expectedRawLoad, expectedRawLoad)
-                ) { "P1 Max configuration changed during the set" }
-                publish()
-                if (nextAction() != null) break
-                telemetry = readUnlessInterrupted() ?: break
+                check(state().runningConfirmed && telemetry.hasStandardLoad(expectedRawLoad)) {
+                    "P1 Max phase or configuration changed during the set"
+                }
+                onState(state())
+                val action = nextAction()
+                if (action != null) {
+                    interrupt(action)
+                    break
+                }
+                telemetry = unlessInterrupted {
+                    // A full set cannot keep running until its deadline without feedback.
+                    if (fullSet) checkNotNull(withTimeoutOrNull(2_500) { readTelemetry() }) {
+                        "P1 Max lost telemetry during the set"
+                    } else readTelemetry()
+                } ?: break
             }
+            check(telemetry.hasStandardLoad(expectedRawLoad)) { "P1 Max configuration changed before release" }
         }
         stop()
+        check(telemetry.hasStandardLoad(expectedRawLoad)) { "P1 Max configuration changed on release" }
+        if (!fullSet && freshCheck && expectedRawLoad == 20 && manualStop) {
+            setArmed = true
+        }
     }
 
-    publish()
+    onState(state())
     try {
         while (true) {
             val next = nextAction()
             if (next?.isClosed == true) break
             val action = next?.getOrNull()
-
             when (action) {
                 is InnodigymP1Action.Configure -> {
-                    if (InnodigymP1ControlState(telemetry, mayBeRunning).canConfigure) {
+                    if (state().canConfigure) {
                         send(InnodigymP1Control.configure(action.mode, action.rawLoad))
                         awaitTelemetry {
                             it.modeRaw == action.mode.code && it.secondModeRaw == action.mode.code &&
@@ -136,27 +203,23 @@ internal suspend fun runInnodigymP1Control(
                         }
                     }
                 }
-                InnodigymP1Action.Start -> runStandard(telemetry.loadFieldsRaw[0])
-                is InnodigymP1Action.StartAt -> {
-                    if (InnodigymP1ControlState(telemetry, mayBeRunning).canStart &&
-                        telemetry.loadFieldsRaw[0] == action.expectedRawLoad
-                    ) {
-                        val fresh = readUnlessInterrupted()
-                        if (fresh != null) {
-                            telemetry = fresh
-                            runStandard(action.expectedRawLoad, action.extended)
-                        }
+                InnodigymP1Action.Start -> runStandard(telemetry.loadFieldsRaw[0], freshCheck = false)
+                is InnodigymP1Action.StartAt -> runStandard(action.expectedRawLoad, extended = action.extended)
+                is InnodigymP1Action.StartSet -> {
+                    if (action.physicalStopVerified && state().canStartSet) {
+                        runStandard(action.expectedRawLoad, fullSet = true)
                     }
                 }
                 InnodigymP1Action.Stop -> stop()
                 null -> telemetry = readTelemetry()
             }
-            publish(action)
+            onState(state(action))
         }
     } finally {
         if (mayBeRunning) {
             withContext(NonCancellable) {
-                // The physical stop is still required after a link loss.
+                // This is a best-effort release only. Do not publish idle, save or
+                // resume from this path. Link loss still requires a physical stop.
                 try {
                     withTimeoutOrNull(750) { send(InnodigymP1Control.stop()) }
                 } catch (_: Exception) {

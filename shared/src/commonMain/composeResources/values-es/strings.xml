@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Spanish (Español) -->
 <resources>
-    <string name="p1_back_to_setup">Volver a configurar la serie</string>
     <string name="p1_reported_load">En la P1 Max • %1$d kg por cable • %2$s</string>
     <string name="p1_awaiting_machine">Esperando a la P1 Max…</string>
-    <string name="p1_matches_machine">Coincide con la P1 Max</string>
     <string name="p1_load_draft">Sin aplicar</string>
     <string name="p1_rest">Descanso</string>
 
@@ -143,19 +141,35 @@
     <string name="p1_choose_trainer">Elige la máquina</string>
     <string name="p1_other_trainer">Otra máquina</string>
     <string name="p1_free">Entrenamiento libre</string>
-    <string name="p1_mark_set">Marcar serie completada</string>
     <string name="p1_needs_load">Elige una carga válida para esta serie.</string>
-    <string name="p1_temporary">Las series de la P1 Max no se guardan.</string>
     <string name="p1_mode_availability">Solo puedes iniciar series en modo Estándar. Los demás modos solo permiten ajustes.</string>
     <string name="p1_setup_only">Solo configuración. Inicio disponible en Estándar.</string>
     <string name="p1_unverified">Recuento sin confirmar</string>
     <string name="p1_counters">Cables · %1$d / %2$d repeticiones</string>
     <string name="p1_previous">Última serie</string>
     <string name="p1_wait_reps">Esperando las últimas repeticiones…</string>
-    <string name="p1_trial_long">Iniciar · máx. 15 s</string>
-    <string name="p1_safety_long">Mantén el paro físico al alcance. La prueba estándar dura hasta 15 segundos. Usa el paro físico si se pierde la conexión.</string>
-    <string name="p1_trial">Iniciar · máx. 10 s</string>
-    <string name="p1_local">Series manuales. El progreso se mantiene hasta cerrar el panel.</string>
+    <string name="p1_stop_warning">Usa el paro físico si se pierde la conexión.</string>
+    <string name="p1_stopping">Esperando a que se detenga la máquina…</string>
+    <string name="p1_actual_reps">Repeticiones realizadas</string>
+    <string name="p1_enter_reps">Introduce las repeticiones realizadas.</string>
+    <string name="p1_add_rep">Añadir una repetición</string>
+    <string name="p1_remove_rep">Restar una repetición</string>
+    <string name="p1_less_rest">Acortar el descanso 15 segundos</string>
+    <string name="p1_more_rest">Ampliar el descanso 15 segundos</string>
+    <string name="p1_check_title">Comprobar parada</string>
+    <string name="p1_prepare_check">Ajustar 2 kg por cable</string>
+    <string name="p1_check_info">Cada vez que te conectes, inicia la prueba con 2 kg por cable. Cuando veas «Resistencia activa», pulsa «Parar». Si se agota el tiempo, repite la prueba.</string>
+    <string name="p1_physical_ready">He comprobado el paro físico y lo tengo al alcance</string>
+    <string name="p1_check_trial">Iniciar prueba · 10 s</string>
+    <string name="p1_start_set">Iniciar serie</string>
+    <string name="p1_full_limit">Se solicitará la parada automática al cabo de %1$d min</string>
+    <string name="p1_save_failed">No se ha guardado la serie. Vuelve a intentarlo con los mismos datos.</string>
+    <string name="p1_saved_sets">Series guardadas · %1$d</string>
+    <string name="p1_log_manual">Registrar serie manualmente</string>
+    <string name="p1_verified">Parada verificada</string>
+    <string name="p1_training_hint">Confirma las repeticiones para guardar cada serie.</string>
+    <string name="p1_check_failed">Parada sin verificar. Repite la prueba.</string>
+    <string name="p1_end_review">Descartar serie</string>
     <string name="p1_running">Resistencia activa</string>
     <string name="p1_connect_direct">Conectar P1 Max</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
@@ -1318,7 +1332,7 @@
     <string name="insights_volume_history_so_what">Aumenta el volumen de forma gradual (5–10% semanal) para evitar fatiga excesiva.</string>
     <string name="insights_mode_dist_so_what">Usa la distribución de modos para comprobar la variedad entre Echo, Old School y los modos especiales.</string>
     <string name="insights_no_insights_title">No hay entrenamientos registrados</string>
-    <string name="insights_no_insights_message">Importa tu historial para ver las series, repeticiones y cargas anteriores.</string>
+    <string name="insights_no_insights_message">Confirma tu primera serie en la P1 Max o importa tu historial para ver aquí tus entrenamientos.</string>
     <string name="smart_insights_readiness_title">Preparación para entrenar</string>
     <string name="smart_insights_readiness_time">Aguda 7d vs. Crónica 28d</string>
     <string name="smart_insights_readiness_so_what">Ajusta la intensidad o prioriza la recuperación cuando baje tu preparación.</string>

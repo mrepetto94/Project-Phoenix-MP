@@ -15,6 +15,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -132,7 +134,10 @@ internal class InnodigymP1Diagnostics(
                 }
             }
         } catch (error: Exception) {
-            error.rethrowIfCancellation()
+            // A Kable operation can be cancelled by link loss while the screen
+            // is still active. Only cancellation of our caller should hide the
+            // failure result that drives the physical-stop warning.
+            currentCoroutineContext().ensureActive()
             log.w { "P1 Max diagnostic read failed: ${error.message}" }
             InnodigymP1DiagnosticResult.ReadFailed
         }

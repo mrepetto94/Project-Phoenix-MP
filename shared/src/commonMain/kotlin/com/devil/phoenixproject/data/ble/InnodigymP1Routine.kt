@@ -19,6 +19,8 @@ internal data class InnodigymP1Set(
     val prescribedKg: Float?,
     val kg: Int?,
     val mode: InnodigymP1Mode = InnodigymP1Mode.Standard,
+    val exerciseId: String? = null,
+    val routineExerciseId: String? = null,
 )
 
 /** A session-local plan. Advancing a set or expiring a rest never writes to the machine. */
@@ -99,6 +101,8 @@ private fun MutableList<InnodigymP1Set>.addRound(exercise: RoutineExercise, roun
 
     val working = InnodigymP1Set(
         exerciseName = exercise.exercise.displayName,
+        exerciseId = exercise.exercise.id,
+        routineExerciseId = exercise.id,
         setNumber = round + 1,
         setCount = exercise.sets,
         reps = exercise.setReps[round].takeUnless { exercise.isAmrapSet(round) },

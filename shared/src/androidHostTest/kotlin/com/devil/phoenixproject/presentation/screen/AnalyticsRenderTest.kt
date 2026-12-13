@@ -310,7 +310,7 @@ class AnalyticsRenderTest {
     fun dashboardEmpty() {
         render()
         rule.onNodeWithText("No workouts yet").assertExists()
-        rule.onNodeWithText("Import your training history", substring = true).assertExists()
+        rule.onNodeWithText("Confirm your first P1 Max set or import your training history to see it here.").assertExists()
         rule.onNodeWithText("History").assertDoesNotExist()
         rule.onNodeWithText("Records").assertDoesNotExist()
         rule.onNodeWithText("Trends").assertDoesNotExist()

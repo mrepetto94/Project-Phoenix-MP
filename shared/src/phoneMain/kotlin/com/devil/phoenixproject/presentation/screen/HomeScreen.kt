@@ -34,7 +34,7 @@ import com.devil.phoenixproject.data.ble.InnodigymP1Routine
 import projectphoenix.shared.generated.resources.action_preview
 import projectphoenix.shared.generated.resources.home_change_routine
 import projectphoenix.shared.generated.resources.home_free_hint
-import projectphoenix.shared.generated.resources.p1_temporary
+import projectphoenix.shared.generated.resources.p1_training_hint
 import projectphoenix.shared.generated.resources.home_last_session
 import projectphoenix.shared.generated.resources.home_routine_hint
 import projectphoenix.shared.generated.resources.cycles_day_of
@@ -522,7 +522,7 @@ internal fun HomeLaunchPad(
                     )
                 }
                 Text(
-                    text = stringResource(Res.string.p1_temporary),
+                    text = stringResource(Res.string.p1_training_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,

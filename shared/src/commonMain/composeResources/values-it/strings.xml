@@ -10,10 +10,8 @@
      Brand and technical terms (Phoenix, Just Lift, Echo, Old School, Pump, TUT, AMRAP, 1RM, VBT, BLE, CSV, ECG, EMG, HRR-60) stay intact.
 -->
 <resources>
-    <string name="p1_back_to_setup">Torna alle impostazioni della serie</string>
     <string name="p1_reported_load">Sulla P1 Max • %1$d kg per cavo • %2$s</string>
     <string name="p1_awaiting_machine">In attesa della P1 Max…</string>
-    <string name="p1_matches_machine">Come sulla P1 Max</string>
     <string name="p1_load_draft">Da applicare</string>
     <string name="p1_rest">Recupero</string>
 
@@ -149,19 +147,35 @@
     <string name="p1_choose_trainer">Scegli la macchina</string>
     <string name="p1_other_trainer">Altra macchina</string>
     <string name="p1_free">Allenamento libero</string>
-    <string name="p1_mark_set">Segna serie completata</string>
     <string name="p1_needs_load">Scegli un carico supportato per questa serie.</string>
-    <string name="p1_temporary">Le serie sulla P1 Max non vengono salvate.</string>
     <string name="p1_mode_availability">Puoi avviare una serie solo in Standard. Le altre modalità consentono solo la configurazione.</string>
     <string name="p1_setup_only">Solo configurazione. Avvio disponibile in Standard.</string>
     <string name="p1_unverified">Conteggio non verificato</string>
     <string name="p1_counters">Cavi · %1$d / %2$d ripetizioni</string>
     <string name="p1_previous">Ultima serie</string>
     <string name="p1_wait_reps">Attendo le ultime ripetizioni…</string>
-    <string name="p1_trial_long">Avvia · max 15 s</string>
-    <string name="p1_safety_long">Tieni a portata di mano l’arresto fisico. La prova Standard dura fino a 15 secondi. Usa l’arresto fisico se cade la connessione.</string>
-    <string name="p1_trial">Avvia · max 10 s</string>
-    <string name="p1_local">Serie manuali. I progressi restano fino alla chiusura del pannello.</string>
+    <string name="p1_stop_warning">Se cade la connessione, usa l’arresto fisico.</string>
+    <string name="p1_stopping">Attendo l’arresto della macchina…</string>
+    <string name="p1_actual_reps">Ripetizioni eseguite</string>
+    <string name="p1_enter_reps">Inserisci le ripetizioni eseguite.</string>
+    <string name="p1_add_rep">Aggiungi una ripetizione</string>
+    <string name="p1_remove_rep">Togli una ripetizione</string>
+    <string name="p1_less_rest">Riduci il recupero di 15 secondi</string>
+    <string name="p1_more_rest">Aumenta il recupero di 15 secondi</string>
+    <string name="p1_check_title">Verifica Stop</string>
+    <string name="p1_prepare_check">Imposta 2 kg per cavo</string>
+    <string name="p1_check_info">Una volta per connessione, avvia la prova a 2 kg per cavo. Quando compare «Resistenza attiva», premi Stop. Se scade il tempo, ripeti la verifica.</string>
+    <string name="p1_physical_ready">Ho verificato l’arresto fisico ed è a portata di mano</string>
+    <string name="p1_check_trial">Avvia prova · 10 s</string>
+    <string name="p1_start_set">Avvia serie</string>
+    <string name="p1_full_limit">Stop automatico richiesto dopo %1$d min</string>
+    <string name="p1_save_failed">Serie non salvata. Riprova con gli stessi dati.</string>
+    <string name="p1_saved_sets">Serie salvate · %1$d</string>
+    <string name="p1_log_manual">Registra serie manuale</string>
+    <string name="p1_verified">Stop verificato</string>
+    <string name="p1_training_hint">Conferma le ripetizioni per salvare ogni serie.</string>
+    <string name="p1_check_failed">Stop non verificato. Ripeti la prova.</string>
+    <string name="p1_end_review">Scarta serie</string>
     <string name="p1_running">Resistenza attiva</string>
     <string name="p1_connect_direct">Connetti P1 Max</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
@@ -1302,7 +1316,7 @@
     <string name="insights_volume_history_so_what">Aumenta il volume gradualmente (5–10% a settimana) per evitare affaticamento eccessivo.</string>
     <string name="insights_mode_dist_so_what">Usa la distribuzione delle modalità per verificare la varietà tra Echo, Old School e modalità speciali.</string>
     <string name="insights_no_insights_title">Nessun allenamento registrato</string>
-    <string name="insights_no_insights_message">Importa lo storico per rivedere serie, ripetizioni e carichi.</string>
+    <string name="insights_no_insights_message">Conferma la prima serie sulla P1 Max o importa lo storico per vedere qui i tuoi allenamenti.</string>
     <string name="smart_insights_readiness_title">Prontezza all’allenamento</string>
     <string name="smart_insights_readiness_time">Acuto 7g vs Cronico 28g</string>
     <string name="smart_insights_readiness_so_what">Regola l’intensità o dai priorità al recupero quando la prontezza cala.</string>

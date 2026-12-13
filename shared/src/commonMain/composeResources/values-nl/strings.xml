@@ -10,10 +10,8 @@
      Technical terms like "Phoenix", "Just Lift", "Echo", "TUT", "AMRAP", "1RM" stay in English.
 -->
 <resources>
-    <string name="p1_back_to_setup">Terug naar de setinstellingen</string>
     <string name="p1_reported_load">Op de P1 Max • %1$d kg per kabel • %2$s</string>
     <string name="p1_awaiting_machine">Wachten op de P1 Max…</string>
-    <string name="p1_matches_machine">Gelijk aan de P1 Max</string>
     <string name="p1_load_draft">Nog niet toegepast</string>
     <string name="p1_rest">Rust</string>
 
@@ -152,19 +150,35 @@
     <string name="p1_choose_trainer">Kies je toestel</string>
     <string name="p1_other_trainer">Ander toestel</string>
     <string name="p1_free">Vrij trainen</string>
-    <string name="p1_mark_set">Set afvinken</string>
     <string name="p1_needs_load">Kies een ondersteund gewicht voor deze set.</string>
-    <string name="p1_temporary">Sets op de P1 Max worden niet opgeslagen.</string>
     <string name="p1_mode_availability">Alleen in Standaard kun je een set starten. Andere modi kun je alleen instellen.</string>
     <string name="p1_setup_only">Alleen instellen. Starten kan in Standaard.</string>
     <string name="p1_unverified">Telling niet bevestigd</string>
     <string name="p1_counters">Kabels · %1$d / %2$d herhalingen</string>
     <string name="p1_previous">Laatste set</string>
     <string name="p1_wait_reps">Wachten op laatste herhalingen…</string>
-    <string name="p1_trial_long">Start · max. 15 s</string>
-    <string name="p1_safety_long">Houd de fysieke stop binnen handbereik. De standaardtest duurt maximaal 15 seconden. Gebruik de fysieke stop als de verbinding wegvalt.</string>
-    <string name="p1_trial">Start · max. 10 s</string>
-    <string name="p1_local">Handmatige sets. Voortgang blijft tot je dit venster sluit.</string>
+    <string name="p1_stop_warning">Gebruik de fysieke stop als de verbinding wegvalt.</string>
+    <string name="p1_stopping">Wachten tot het apparaat stopt…</string>
+    <string name="p1_actual_reps">Voltooide herhalingen</string>
+    <string name="p1_enter_reps">Voer het aantal voltooide herhalingen in.</string>
+    <string name="p1_add_rep">Eén herhaling toevoegen</string>
+    <string name="p1_remove_rep">Eén herhaling aftrekken</string>
+    <string name="p1_less_rest">Rust met 15 seconden verkorten</string>
+    <string name="p1_more_rest">Rust met 15 seconden verlengen</string>
+    <string name="p1_check_title">Stop controleren</string>
+    <string name="p1_prepare_check">2 kg per kabel instellen</string>
+    <string name="p1_check_info">Start bij elke verbinding de test met 2 kg per kabel. Tik op ‘Stoppen’ zodra ‘Weerstand actief’ verschijnt. Herhaal de test als de tijd om is.</string>
+    <string name="p1_physical_ready">Ik heb de fysieke stop gecontroleerd en kan erbij</string>
+    <string name="p1_check_trial">Test starten · 10 s</string>
+    <string name="p1_start_set">Set starten</string>
+    <string name="p1_full_limit">Na %1$d min wordt een automatische stop aangevraagd</string>
+    <string name="p1_save_failed">Set niet opgeslagen. Probeer het opnieuw met dezelfde gegevens.</string>
+    <string name="p1_saved_sets">Opgeslagen sets · %1$d</string>
+    <string name="p1_log_manual">Set handmatig vastleggen</string>
+    <string name="p1_verified">Stop gecontroleerd</string>
+    <string name="p1_training_hint">Bevestig de herhalingen om elke set op te slaan.</string>
+    <string name="p1_check_failed">Stop niet bevestigd. Herhaal de test.</string>
+    <string name="p1_end_review">Set verwijderen</string>
     <string name="p1_running">Weerstand actief</string>
     <string name="p1_connect_direct">P1 Max verbinden</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
@@ -1327,7 +1341,7 @@
     <string name="insights_volume_history_so_what">Bouw het volume geleidelijk op (5–10% per week) om overbelasting te voorkomen.</string>
     <string name="insights_mode_dist_so_what">Gebruik de modusverdeling om afwisseling tussen Echo, Old School en speciale modi te controleren.</string>
     <string name="insights_no_insights_title">Nog geen trainingen vastgelegd</string>
-    <string name="insights_no_insights_message">Importeer je geschiedenis om eerdere sets, herhalingen en gewichten te bekijken.</string>
+    <string name="insights_no_insights_message">Bevestig je eerste set op de P1 Max of importeer je trainingsgeschiedenis om hier je trainingen te bekijken.</string>
     <string name="smart_insights_readiness_title">Trainingsparaatheid</string>
     <string name="smart_insights_readiness_time">Acuut 7d vs. Chronisch 28d</string>
     <string name="smart_insights_readiness_so_what">Pas intensiteit aan of kies voor herstel wanneer je paraatheid daalt.</string>
