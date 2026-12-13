@@ -138,6 +138,7 @@
     <string name="p1_trial">Start · 10 s max</string>
     <string name="p1_local">Manual sets. Progress lasts until you close this panel.</string>
     <string name="p1_running">Resistance active</string>
+    <string name="p1_connect_direct">Connect P1 Max</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">P1 Max Control Test</string>
     <string name="p1_control_description">Connect to the P1 Max to test settings and a short Standard set.</string>

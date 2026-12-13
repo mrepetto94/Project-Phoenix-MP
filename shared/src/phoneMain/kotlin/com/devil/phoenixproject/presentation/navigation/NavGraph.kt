@@ -131,6 +131,7 @@ fun NavGraph(
     onOpenProfileSwitcher: () -> Unit,
     onProfileRecoveryRequired: (ProfileContextRecoveryException) -> Unit,
     modifier: Modifier = Modifier,
+    onConnectP1: (() -> Unit)? = null,
 ) {
     NavHost(
         navController = navController,
@@ -141,6 +142,7 @@ fun NavGraph(
         composable(NavigationRoutes.Home.route) {
             val assessmentProfileId = readyAssessmentProfileId()
             HomeScreen(
+                onConnectP1 = onConnectP1,
                 navController = navController,
                 viewModel = viewModel,
                 assessmentProfileId = assessmentProfileId,

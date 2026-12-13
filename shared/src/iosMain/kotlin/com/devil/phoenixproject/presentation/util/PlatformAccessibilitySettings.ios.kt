@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIAccessibilityBoldTextStatusDidChangeNotification
+import platform.UIKit.UIAccessibilityDarkerSystemColorsEnabled
+import platform.UIKit.UIAccessibilityDarkerSystemColorsStatusDidChangeNotification
 import platform.UIKit.UIAccessibilityIsBoldTextEnabled
 import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
@@ -25,6 +27,7 @@ actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySetting
     }
 
     var reduceTransparency by remember { mutableStateOf(UIAccessibilityIsReduceTransparencyEnabled()) }
+    var increaseContrast by remember { mutableStateOf(UIAccessibilityDarkerSystemColorsEnabled()) }
 
     DisposableEffect(Unit) {
         val boldObserver = NSNotificationCenter.defaultCenter.addObserverForName(
@@ -50,7 +53,14 @@ actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySetting
             queue = NSOperationQueue.mainQueue(),
             usingBlock = { reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled() },
         )
+        val contrastObserver = NSNotificationCenter.defaultCenter.addObserverForName(
+            name = UIAccessibilityDarkerSystemColorsStatusDidChangeNotification,
+            `object` = null,
+            queue = NSOperationQueue.mainQueue(),
+            usingBlock = { increaseContrast = UIAccessibilityDarkerSystemColorsEnabled() },
+        )
         onDispose {
+            NSNotificationCenter.defaultCenter.removeObserver(contrastObserver)
             NSNotificationCenter.defaultCenter.removeObserver(transparencyObserver)
             NSNotificationCenter.defaultCenter.removeObserver(boldObserver)
             NSNotificationCenter.defaultCenter.removeObserver(reduceMotionObserver)
@@ -60,6 +70,7 @@ actual fun rememberPlatformAccessibilitySettings(): PlatformAccessibilitySetting
     return PlatformAccessibilitySettings(
         boldTextEnabled = boldTextEnabled,
         reduceMotion = reduceMotion,
-        reduceTransparency = reduceTransparency,
+        // Either preference calls for opaque controls with a defined edge.
+        reduceTransparency = reduceTransparency || increaseContrast,
     )
 }

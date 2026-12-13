@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Loop
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +80,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import projectphoenix.shared.generated.resources.Res
+import projectphoenix.shared.generated.resources.p1_connect_direct
 import projectphoenix.shared.generated.resources.cd_strength_assessment_cta
 import projectphoenix.shared.generated.resources.strength_assessment_cta_title
 import projectphoenix.shared.generated.resources.cd_start_workout
@@ -123,6 +125,7 @@ fun HomeScreen(
     viewModel: MainViewModel,
     assessmentProfileId: String?,
     onNavigateToStrengthAssessment: (String) -> Unit,
+    onConnectP1: (() -> Unit)? = null,
 ) {
     val routines by viewModel.routines.collectAsState()
     val workoutStreak by viewModel.workoutStreak.collectAsState()
@@ -201,6 +204,7 @@ fun HomeScreen(
 
             item(key = "launch-pad") {
                 HomeLaunchPad(
+                    onConnectP1 = onConnectP1,
                     activeCycle = activeCycle?.takeIf { it.profileId == profileId },
                     currentDayNumber = currentCycleDayNumber,
                     currentDayName = currentCycleDay?.name,
@@ -265,10 +269,16 @@ internal fun HomeLaunchPad(
     onSingleExercise: () -> Unit,
     onRoutines: () -> Unit,
     onCycles: () -> Unit,
+    onConnectP1: (() -> Unit)? = null,
 ) {
     val canStartCycle = runnableCycleStart != null
+    val connect = onConnectP1.takeUnless { canStartCycle }
     val launchDescription = stringResource(
-        if (canStartCycle) Res.string.cd_start_workout else Res.string.home_cd_open_just_lift,
+        when {
+            canStartCycle -> Res.string.cd_start_workout
+            connect != null -> Res.string.p1_connect_direct
+            else -> Res.string.home_cd_open_just_lift
+        },
     )
     Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing)) {
         if (activeCycle != null) {
@@ -284,13 +294,19 @@ internal fun HomeLaunchPad(
         }
 
         PhoenixButton(
-            label = stringResource(if (canStartCycle) Res.string.start_workout else Res.string.just_lift),
+            label = if (connect != null) launchDescription else stringResource(
+                if (canStartCycle) Res.string.start_workout else Res.string.just_lift,
+            ),
             onClick = {
-                if (runnableCycleStart != null) onStartCycleWorkout(runnableCycleStart) else onJustLift()
+                when {
+                    runnableCycleStart != null -> onStartCycleWorkout(runnableCycleStart)
+                    connect != null -> connect()
+                    else -> onJustLift()
+                }
             },
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = launchDescription },
             style = PhoenixButtonStyle.Primary,
-            icon = Icons.Default.PlayArrow,
+            icon = if (connect != null) Icons.Default.Bluetooth else Icons.Default.PlayArrow,
             height = Spacing.huge + Spacing.small,
         )
 
@@ -306,7 +322,7 @@ internal fun HomeLaunchPad(
             cyclesContentDescription = stringResource(Res.string.home_cd_open_cycles),
         )
         PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
-            if (canStartCycle) {
+            if (canStartCycle || connect != null) {
                 HomeShortcutRow(
                     label = stringResource(Res.string.just_lift),
                     description = stringResource(Res.string.home_cd_open_just_lift),

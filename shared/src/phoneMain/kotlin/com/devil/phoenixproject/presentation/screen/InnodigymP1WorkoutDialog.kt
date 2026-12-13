@@ -1,13 +1,20 @@
 package com.devil.phoenixproject.presentation.screen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.FilledTonalIconButton
@@ -25,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.Lifecycle
@@ -40,13 +50,18 @@ import com.devil.phoenixproject.data.ble.InnodigymP1Count
 import com.devil.phoenixproject.data.ble.InnodigymP1Routine
 import com.devil.phoenixproject.domain.model.ConnectionState
 import com.devil.phoenixproject.domain.model.Routine
+import com.devil.phoenixproject.presentation.components.PhoenixActionShape
 import com.devil.phoenixproject.presentation.components.PhoenixButton
 import com.devil.phoenixproject.presentation.components.PhoenixButtonStyle
+import com.devil.phoenixproject.presentation.components.PhoenixFlatCard
 import com.devil.phoenixproject.presentation.components.PhoenixModalDialogFrame
 import com.devil.phoenixproject.presentation.components.PhoenixNavRow
+import com.devil.phoenixproject.presentation.components.PhoenixSegmentShape
 import com.devil.phoenixproject.presentation.components.PhoenixSegmentedControl
 import com.devil.phoenixproject.presentation.components.PhoenixStatusDot
+import com.devil.phoenixproject.presentation.components.phoenixSegmentFill
 import com.devil.phoenixproject.presentation.manager.MachineSafetyUiState
+import com.devil.phoenixproject.presentation.util.isCompactAccessibilityLayout
 import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
 import com.devil.phoenixproject.ui.theme.AccessibilityTheme
 import com.devil.phoenixproject.ui.theme.Spacing
@@ -196,19 +211,24 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         val actual = if (loads[0] == loads[1] && loads[0] % 10 == 0) loads[0] / 10 else null
         if (liveMode != null && actual != null && telemetry.modeRaw == telemetry.secondModeRaw) {
             // The read-back remains separate from the draft load until the device confirms it.
-            Row(
-                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PhoenixStatusDot(AccessibilityTheme.colors.connectedGreen)
-                Column {
-                    Text(stringResource(Res.string.cd_trainer_connected), style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        liveMode.label() + " • $actual " + stringResource(Res.string.weight_kg_per_cable),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            PhoenixFlatCard(contentPadding = PaddingValues(Spacing.small)) {
+                Row(
+                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PhoenixStatusDot(AccessibilityTheme.colors.connectedGreen)
+                    Column {
+                        Text(
+                            stringResource(Res.string.cd_trainer_connected),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            liveMode.label() + " • $actual " + stringResource(Res.string.weight_kg_per_cable),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
                 }
             }
         } else {
@@ -331,6 +351,67 @@ private fun InnodigymP1Mode.label() = stringResource(when (this) {
     InnodigymP1Mode.Speed -> Res.string.p1_control_speed
 })
 
+// A single radio group even when translated labels need multiple rows.
+@Composable
+private fun P1ModePicker(
+    selected: InnodigymP1Mode,
+    enabled: Boolean,
+    onSelect: (InnodigymP1Mode) -> Unit,
+) {
+    val columns = if (isCompactAccessibilityLayout()) 1 else 2
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        Text(
+            stringResource(Res.string.summary_stat_mode),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().selectableGroup()
+                .background(colors.surfaceContainerHigh, PhoenixActionShape)
+                .padding(Spacing.extraSmall),
+            verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
+        ) {
+            InnodigymP1Mode.entries.chunked(columns).forEach { modes ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+                    modes.forEach { option ->
+                        val active = option == selected
+                        val ink = when {
+                            !enabled -> colors.onSurfaceVariant
+                            active -> colors.primary
+                            else -> colors.onSurface
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f).heightIn(min = Spacing.huge)
+                                .clip(PhoenixSegmentShape)
+                                .background(phoenixSegmentFill(active))
+                                .selectable(
+                                    selected = active,
+                                    enabled = enabled,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelect(option) },
+                                )
+                                .padding(Spacing.extraSmall),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.extraSmall, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (active) {
+                                Icon(Icons.Default.Check, null, Modifier.size(Spacing.medium), tint = ink)
+                            }
+                            Text(
+                                option.label(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ink,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun P1LoadControls(
     state: InnodigymP1ControlState,
@@ -352,17 +433,8 @@ internal fun P1LoadControls(
         kg = weight
         onOverride(next, weight)
     }
-    // Two columns keep long translated names visible without covering Stop with a menu.
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
-        InnodigymP1Mode.entries.chunked(2).forEach { pair ->
-            PhoenixSegmentedControl(
-                options = pair,
-                selected = mode,
-                onSelect = { next -> if (next != mode) select(next, next.allowedKg.first) },
-                label = { it.label() },
-                enabled = ready,
-            )
-        }
+    P1ModePicker(mode, ready) { next ->
+        if (next != mode) select(next, next.allowedKg.first)
     }
     val weight = kg
     val range = mode.allowedKg
@@ -372,7 +444,12 @@ internal fun P1LoadControls(
             { select(mode, range.first) }, Modifier.fillMaxWidth(), enabled = ready)
         return
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val matches = state.matches(mode, weight * 10)
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
+            .padding(Spacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (range.first != range.last) {
             FilledTonalIconButton(
                 onClick = { select(mode, weight - 1) },
@@ -404,13 +481,19 @@ internal fun P1LoadControls(
             }
         }
     }
-    val matches = state.matches(mode, weight * 10)
-    PhoenixButton(stringResource(Res.string.action_apply), {
-        send(InnodigymP1Action.Configure(mode, weight * 10))
-    }, Modifier.fillMaxWidth(), enabled = ready && !matches)
+    PhoenixButton(
+        label = stringResource(Res.string.action_apply),
+        onClick = { send(InnodigymP1Action.Configure(mode, weight * 10)) },
+        modifier = Modifier.fillMaxWidth(),
+        style = if (matches) PhoenixButtonStyle.Secondary else PhoenixButtonStyle.Primary,
+        icon = if (matches) Icons.Default.Check else null,
+        height = Spacing.huge,
+        enabled = ready && !matches,
+    )
     if (mode == InnodigymP1Mode.Standard) {
         var longer by remember(weight, matches) { mutableStateOf(false) }
         if (weight == 2 && matches) {
+            Text(stringResource(Res.string.label_duration), style = MaterialTheme.typography.labelLarge)
             PhoenixSegmentedControl(
                 options = listOf(false, true),
                 selected = longer,
@@ -420,7 +503,7 @@ internal fun P1LoadControls(
             )
         }
         Text(stringResource(if (longer) Res.string.p1_safety_long else Res.string.p1_control_safety),
-            style = MaterialTheme.typography.bodySmall)
+            style = MaterialTheme.typography.bodyMedium)
         PhoenixButton(stringResource(if (longer) Res.string.p1_trial_long else Res.string.p1_trial), {
             send(InnodigymP1Action.StartAt(weight * 10, extended = longer))
         }, Modifier.fillMaxWidth(), style = PhoenixButtonStyle.Primary, icon = Icons.Default.PlayArrow,

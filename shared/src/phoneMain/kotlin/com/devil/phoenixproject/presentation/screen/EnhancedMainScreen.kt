@@ -45,6 +45,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
@@ -712,6 +717,9 @@ fun EnhancedMainScreen(
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Use proper padding to account for TopAppBar and system bars
                     NavGraph(
+                        onConnectP1 = if (canChooseTrainer && currentRoute == NavigationRoutes.Home.route) {
+                            { trainerDialog = TrainerDialog.P1_MAX }
+                        } else null,
                         navController = navController,
                         viewModel = viewModel,
                         exerciseRepository = exerciseRepository,
@@ -904,6 +912,39 @@ internal fun PhoenixBottomNavigationBar(
             val showLabels = !isCompactHeight && labels.values.all { text ->
                 measurer.measure(text, labelStyle).size.width <= availablePx
             }
+            val activeTab = BottomNavItem.entries.firstOrNull { item ->
+                when (item) {
+                    BottomNavItem.ANALYTICS -> currentRoute == NavigationRoutes.Analytics.route
+                    BottomNavItem.INSIGHTS -> currentRoute == NavigationRoutes.SmartInsights.route
+                    BottomNavItem.HOME -> isHomeRoute
+                    BottomNavItem.PROFILE -> currentRoute == NavigationRoutes.Profile.route
+                    BottomNavItem.SETTINGS -> currentRoute == NavigationRoutes.Settings.route
+                }
+            }
+            // One moving selection behind the row. Hit targets and semantics stay fixed.
+            if (activeTab != null) {
+                val accessibility = LocalPlatformAccessibilitySettings.current
+                val position = animateFloatAsState(
+                    targetValue = activeTab.ordinal.toFloat(),
+                    animationSpec = if (accessibility.reduceMotion) snap() else spring(
+                        dampingRatio = 1f,
+                        stiffness = 580f,
+                    ),
+                    label = "Selected Phoenix tab",
+                )
+                val tint = MaterialTheme.colorScheme.primary
+                Box(Modifier.matchParentSize()) {
+                    Box(
+                        Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset(
+                                ((cellWidth + gap) * position.value).roundToPx(), 0,
+                            ) }
+                            .width(cellWidth)
+                            .fillMaxHeight()
+                            .background(tint.copy(alpha = 0.13f), CircleShape),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -925,13 +966,7 @@ internal fun PhoenixBottomNavigationBar(
                         BottomNavItem.PROFILE -> profileContentDescription
                         BottomNavItem.SETTINGS -> settingsContentDescription
                     }
-                    val selected = when (item) {
-                        BottomNavItem.ANALYTICS -> currentRoute == NavigationRoutes.Analytics.route
-                        BottomNavItem.INSIGHTS -> currentRoute == NavigationRoutes.SmartInsights.route
-                        BottomNavItem.HOME -> isHomeRoute
-                        BottomNavItem.PROFILE -> currentRoute == NavigationRoutes.Profile.route
-                        BottomNavItem.SETTINGS -> currentRoute == NavigationRoutes.Settings.route
-                    }
+                    val selected = item == activeTab
                     val testTag = when (item) {
                         BottomNavItem.ANALYTICS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_ANALYTICS
                         BottomNavItem.INSIGHTS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_INSIGHTS
@@ -990,11 +1025,6 @@ private fun PhoenixBottomNavigationItem(
     badgeColor: Color? = null,
     badgeBorderColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
-    val selectedContainerColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-    } else {
-        Color.Transparent
-    }
     val iconColor = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -1006,7 +1036,6 @@ private fun PhoenixBottomNavigationItem(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .background(selectedContainerColor)
             .combinedClickable(
                 role = Role.Tab,
                 onClick = onClick,

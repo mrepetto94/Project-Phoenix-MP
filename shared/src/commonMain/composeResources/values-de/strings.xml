@@ -149,6 +149,7 @@
     <string name="p1_trial">Start · max. 10 s</string>
     <string name="p1_local">Manuelle Sätze. Fortschritt bis zum Schließen verfügbar.</string>
     <string name="p1_running">Widerstand aktiv</string>
+    <string name="p1_connect_direct">P1 Max verbinden</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">P1 Max Steuerungstest</string>
     <string name="p1_control_description">Verbinde die P1 Max, um Einstellungen und einen kurzen Standardsatz zu testen.</string>

@@ -44,6 +44,7 @@ class GlassPhoneRenderTest {
 
     private fun home(theme: ThemeMode, name: String, scale: Float = 1f) {
         var launches = 0
+        var connections = 0
         rule.setScreen(theme, scale) {
             CompositionLocalProvider(
                 LocalPlatformAccessibilitySettings provides PlatformAccessibilitySettings(reduceTransparency = scale > 1f),
@@ -60,7 +61,8 @@ class GlassPhoneRenderTest {
                                 ConnectionStatusIndicator(ConnectionState.Disconnected, scale > 1f) {}
                             }
                             WeeklyComplianceStrip(emptyList(), null)
-                            HomeLaunchPad(null, 1, null, null, null, {}, { launches++ }, "profile", {}, {}, {}, {})
+                            HomeLaunchPad(null, 1, null, null, null, {}, { launches++ }, "profile", {}, {}, {}, {},
+                                onConnectP1 = { connections++ })
                             Column {
                                 PhoenixSectionTitle(stringResource(Res.string.home_recent_activity))
                                 PhoenixMutedText(stringResource(Res.string.home_no_recent_workouts))
@@ -74,6 +76,9 @@ class GlassPhoneRenderTest {
             }
         }
         rule.saveScreen("$name.png")
+        rule.onNodeWithText("P1 Max", substring = true).assertIsDisplayed().performClick()
+        assertEquals(1, connections)
+        assertEquals(0, launches)
         rule.onNodeWithText("Just Lift", ignoreCase = true).assertIsDisplayed().performClick()
         assertEquals(1, launches)
     }

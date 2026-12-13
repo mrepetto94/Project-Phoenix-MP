@@ -139,6 +139,7 @@
     <string name="p1_trial">Démarrer · 10 s max</string>
     <string name="p1_local">Séries manuelles. La progression reste disponible jusqu’à la fermeture.</string>
     <string name="p1_running">Résistance active</string>
+    <string name="p1_connect_direct">Connecter P1 Max</string>
     <string name="p1_trainer_name">Innodigym P1 Max</string>
     <string name="p1_control_title">Test de commande P1 Max</string>
     <string name="p1_control_description">Connectez la P1 Max pour tester les réglages et une courte série standard.</string>
