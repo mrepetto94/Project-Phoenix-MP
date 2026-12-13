@@ -152,6 +152,14 @@ jobs:
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
           test -s "$packaged_app/Watch/P1Watch.app/P1Watch"
+          # Check the final iPhone bundle, including configuration overrides.
+          python3 - "$packaged_app/Info.plist" <<'PYTHON'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as stream:
+              modes = plistlib.load(stream).get("UIBackgroundModes", [])
+          if "bluetooth-central" not in modes:
+              sys.exit("P1 Watch requires Bluetooth background mode on iPhone")
+          PYTHON
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$packaged_app/Info.plist")
           for item in "$packaged_app" "$packaged_app/Watch/P1Watch.app" "$packaged_app/PlugIns/P1Activity.appex"; do
             test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$item/Info.plist")" = "$P1_BUILD"
