@@ -3,8 +3,7 @@ package com.devil.phoenixproject.presentation.screen
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import com.devil.phoenixproject.data.ble.InnodigymP1Mode
-import com.devil.phoenixproject.data.ble.P1ObservedLoad
+import com.devil.phoenixproject.data.ble.*
 import com.devil.phoenixproject.testutil.saveScreen
 import com.devil.phoenixproject.testutil.setScreen
 import com.devil.phoenixproject.ui.theme.ThemeMode
@@ -15,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.time.TestTimeSource
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "it-w360dp-h640dp-xhdpi")
@@ -30,6 +30,48 @@ class P1DailyErgonomicsTest {
             idle = true
             load = P1ObservedLoad(InnodigymP1Mode.Standard, 5)
         }
+
+    @Test fun shortTapNeverStartsAndStopStaysVisibleUntilThereIsARealReadback() {
+        val wrist = P1Wrist(state, TestTimeSource()).apply {
+            status = mapOf("paired" to "1", "installed" to "1", "reachable" to "1")
+        }
+        state.load = P1ObservedLoad(InnodigymP1Mode.Standard, 2)
+        wrist.enable()
+        val commands = wrist.begin()
+        fun report(running: Boolean) {
+            val phase = if (running) 4 else 2
+            wrist.observe(InnodigymP1ControlState(
+                InnodigymP1Parser.WorkoutTelemetry(
+                    InnodigymP1Mode.Standard.code, listOf(20, 20, 49, 49), listOf(0, 0), phase, phase,
+                ), mayBeRunning = running,
+            ))
+        }
+        report(false)
+        rule.setScreen(ThemeMode.DARK, 1.3f) {
+            P1WatchCheck(wrist) { error("Unexpected dismissal") }
+        }
+        rule.onNodeWithText("Stop fisico a portata?").assertIsDisplayed()
+        val hold = rule.onNodeWithContentDescription("Tieni per avviare", substring = true)
+        hold.assertIsDisplayed()
+        rule.saveScreen("p1-watch-ready.png")
+        hold.performTouchInput { click() }
+        rule.runOnIdle {
+            check(commands.tryReceive().isFailure)
+            check(wrist.phoneCheckStart(wrist.checkRevision))
+            check(commands.tryReceive().getOrThrow() is InnodigymP1Action.StartAt)
+        }
+        rule.onNodeWithText("Stop").assertIsDisplayed()
+        rule.onNodeWithText("Ora premi Stop").assertDoesNotExist()
+        rule.runOnIdle { report(true) }
+        rule.onNodeWithText("Ora premi Stop").assertIsDisplayed()
+        rule.saveScreen("p1-watch-stop.png")
+        rule.onNodeWithText("Stop").performClick()
+        rule.runOnIdle {
+            assertEquals(InnodigymP1Action.Stop, commands.tryReceive().getOrThrow())
+            check(!wrist.armed)
+            assertEquals(0, state.owner.index)
+        }
+    }
 
     @Test fun theLargeNumberComesFromTheMachineAndDisappearsWhenReadbackIsLost() {
         rule.setScreen(ThemeMode.DARK, 1.3f) { P1DailyPanel(state, {}, {}, {}, {}) {} }

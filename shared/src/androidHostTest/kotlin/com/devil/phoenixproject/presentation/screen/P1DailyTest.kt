@@ -29,7 +29,8 @@ class P1DailyTest {
     private val state = P1DailyState(owner, guest)
     private val sensor = InnodigymP1Observer()
     private var clock = 0L
-    private val epoch = currentTimeMillis() - 2_000
+    // Keep both simulated sets (46 samples, 400 ms apart) in the past.
+    private val epoch = currentTimeMillis() - 46 * 400L
     private fun report(phase: Int, n: Int, kg: Int = 20): String? {
         clock += 400L
         sensor.sample(InnodigymP1Parser.WorkoutTelemetry(
@@ -111,6 +112,84 @@ class P1DailyTest {
         check.setKg("16")
         assertEquals(16, state.draft("4+", "Free")!!.kgPerCable)
     }
+    @Test fun twoSquatSetsWithACorrectedCounterSaveOnceAndFinishWithoutAnExtraRest() {
+        val squat = P1Day(day.date, "squat", "Squat · 2 × 10", List(2) {
+            P1Prescription("Belt squat", reps = 10, rest = 180, rir = "2")
+        })
+        state.owner = P1Turn(day.date, "Free", 60, plan = squat)
+        val wrist = P1Wrist(state, kotlin.time.TestTimeSource()).apply {
+            status = mapOf("paired" to "1", "installed" to "1", "reachable" to "1")
+        }
+        fun frame(kg: Int, running: Boolean, verified: Boolean, processed: InnodigymP1Action? = null) {
+            val phase = if (running) 4 else 2
+            wrist.observe(InnodigymP1ControlState(
+                InnodigymP1Parser.WorkoutTelemetry(6, listOf(kg * 10, kg * 10, 49, 49),
+                    listOf(0, 0), phase, phase),
+                mayBeRunning = running, setArmed = verified, processed = processed,
+            ))
+        }
+        repeat(2) { report(2, 0, 2) }
+        wrist.enable()
+        val commands = wrist.begin()
+        frame(2, running = false, verified = false)
+        assertTrue(wrist.phoneCheckStart(wrist.checkRevision))
+        val trial = commands.tryReceive().getOrThrow()
+        frame(2, running = true, verified = false)
+        assertTrue(wrist.stop())
+        assertEquals(InnodigymP1Action.Stop, commands.tryReceive().getOrThrow())
+        frame(2, running = false, verified = true, processed = trial)
+        assertTrue(wrist.armed)
+        var saves = 0
+        rule.setScreen(ThemeMode.DARK) {
+            P1DailyPanel(state, {}, {}, { rir ->
+                val draft = requireNotNull(state.draft(rir, "Free"))
+                state.owner.append(requireNotNull(draft.observed))
+                state.review = null
+                state.pending = null
+                saves++
+            }, { error("Final set already saved") }, wrist = wrist) {}
+        }
+        for ((index, kg) in listOf(6, 8).withIndex()) {
+            val detected = if (index == 0) 9 else 10
+            rule.runOnIdle {
+                repeat(2) { report(2, 0, kg) }
+                frame(kg, running = false, verified = true)
+            }
+            rule.onNodeWithText(kg.toString()).assertIsDisplayed()
+            if (index == 0) rule.saveScreen("p1-squat-ready.png")
+            rule.runOnIdle {
+                frame(kg, running = true, verified = true)
+                report(4, 1, kg)
+                report(4, detected, kg)
+            }
+            rule.onNodeWithText("Stop").assertIsDisplayed()
+            if (index == 0) rule.saveScreen("p1-squat-active.png")
+            rule.runOnIdle {
+                frame(kg, running = false, verified = true)
+                repeat(18) { report(2, detected, kg) }
+                if (index == 0) requireNotNull(state.review).setReps("10")
+            }
+            rule.onNodeWithContentDescription("RIR 2").assertIsDisplayed()
+            if (index == 0) rule.saveScreen("p1-squat-rir.png")
+            rule.onNodeWithContentDescription("RIR 2").performClick()
+            rule.runOnIdle { assertEquals(index + 1, saves) }
+            if (index == 0) {
+                rule.onNodeWithText("Recupero").assertIsDisplayed()
+                rule.saveScreen("p1-squat-rest.png")
+                rule.onNodeWithText("Salta riposo").performClick()
+            }
+        }
+        rule.onNodeWithText("Allenamento completato").assertIsDisplayed()
+        rule.onNodeWithText("Recupero").assertDoesNotExist()
+        rule.onNodeWithText("Chiudi").assertIsDisplayed()
+        rule.saveScreen("p1-squat-done.png")
+        assertTrue(state.owner.log.complete)
+        assertEquals(listOf(6, 8), state.owner.log.sets.map { it.kg })
+        assertEquals(listOf(10, 10), state.owner.log.sets.map { it.reps })
+        assertEquals(2, state.owner.log.sets.map { it.id }.distinct().size)
+        assertTrue(commands.tryReceive().isFailure)
+    }
+
     @Test fun renderPanelReviewRestAndHandoff() {
         state.guestName = "Ospite"
         repeat(2) { report(2, 0, 8) }
