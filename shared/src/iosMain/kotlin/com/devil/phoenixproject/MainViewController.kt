@@ -1,5 +1,7 @@
 package com.devil.phoenixproject
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.devil.phoenixproject.presentation.components.LocalGlassControls
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -18,7 +20,14 @@ fun MainViewController() = run {
     installIosDiagnostics()
     ComposeUIViewController {
         ensureImageLoader()
-        IosAppHost()
+        val glass = AppleGlass.renderer
+        if (glass != null) {
+            CompositionLocalProvider(
+                LocalGlassControls provides { controls, modifier -> AppleControlBar(glass, controls, modifier) },
+            ) { IosAppHost() }
+        } else {
+            IosAppHost()
+        }
     }
 }
 

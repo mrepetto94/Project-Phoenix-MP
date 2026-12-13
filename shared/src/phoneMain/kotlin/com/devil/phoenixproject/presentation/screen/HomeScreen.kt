@@ -23,6 +23,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.BarChart
 import com.devil.phoenixproject.data.ble.InnodigymP1Routine
 import projectphoenix.shared.generated.resources.action_preview
+import projectphoenix.shared.generated.resources.home_change_routine
+import projectphoenix.shared.generated.resources.home_free_hint
+import projectphoenix.shared.generated.resources.home_last_session
+import projectphoenix.shared.generated.resources.home_routine_hint
+import projectphoenix.shared.generated.resources.cycles_day_of
 import projectphoenix.shared.generated.resources.p1_free
 import projectphoenix.shared.generated.resources.routines_more_options
 import projectphoenix.shared.generated.resources.nav_choose_workout
@@ -85,7 +90,6 @@ import com.devil.phoenixproject.presentation.viewmodel.RoutineResumeEntryPoint
 import com.devil.phoenixproject.ui.theme.Spacing
 import com.devil.phoenixproject.util.KmpUtils
 import kotlin.time.Clock
-import kotlin.time.Instant
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -96,6 +100,7 @@ import projectphoenix.shared.generated.resources.Res
 import projectphoenix.shared.generated.resources.p1_connect_direct
 import projectphoenix.shared.generated.resources.cd_strength_assessment_cta
 import projectphoenix.shared.generated.resources.strength_assessment_cta_title
+import projectphoenix.shared.generated.resources.cd_rest_day
 import projectphoenix.shared.generated.resources.cd_start_workout
 import projectphoenix.shared.generated.resources.cd_streak
 import projectphoenix.shared.generated.resources.cd_workout_completed
@@ -142,7 +147,7 @@ fun HomeScreen(
 ) {
     val routines by viewModel.routines.collectAsState()
     val workoutStreak by viewModel.workoutStreak.collectAsState()
-    val recentSessions by viewModel.allWorkoutSessions.collectAsState()
+    val recentSessions by viewModel.historyManager.historyVisibleSessions.collectAsState()
     val recentActivityHistory by viewModel.groupedWorkoutHistory.collectAsState()
     val weightUnit by viewModel.weightUnit.collectAsState()
 
@@ -150,7 +155,9 @@ fun HomeScreen(
     val userProfileRepository: com.devil.phoenixproject.data.repository.UserProfileRepository = koinInject()
     val activeProfile by userProfileRepository.activeProfile.collectAsState()
     val profileId = activeProfile?.id ?: "default"
-    val activeCycle by cycleRepository.getActiveCycle(profileId).collectAsState(initial = null)
+    val activeCycle by remember(cycleRepository, profileId) {
+        cycleRepository.getActiveCycle(profileId)
+    }.collectAsState(initial = null)
     var cycleProgress by remember(profileId, activeCycle?.id) { mutableStateOf<CycleProgress?>(null) }
     val routineResume = rememberRoutineResumeLauncher()
 
@@ -171,16 +178,23 @@ fun HomeScreen(
         viewModel.updateTopBarTitle("")
     }
 
+    // Wait for the repository to confirm ownership and position. A first-day placeholder
+    // could otherwise launch an unrelated routine while the current cycle loads.
+    val cycle = activeCycle?.takeIf { it.profileId == profileId && it.id == cycleProgress?.cycleId }
     val currentCycleDayNumber = cycleProgress?.currentDayNumber ?: 1
-    val currentCycleDay = remember(activeCycle, currentCycleDayNumber) {
-        activeCycle?.days?.find { it.dayNumber == currentCycleDayNumber }
+    val currentCycleDay = remember(cycle, currentCycleDayNumber) {
+        cycle?.days?.find { it.dayNumber == currentCycleDayNumber }
     }
-    val currentCycleRoutine = remember(currentCycleDay?.routineId, routines) {
+    val currentCycleRoutine = remember(currentCycleDay?.routineId, routines, profileId) {
         currentCycleDay?.routineId?.let { routineId ->
-            routines.find { it.id == routineId }
+            routines.find { it.id == routineId && it.profileId == profileId }
         }
     }
-    val cycle = activeCycle
+    val zone = TimeZone.currentSystemDefault()
+    val today = Clock.System.now().toLocalDateTime(zone).date
+    val (trainingDays, lastUsed) = remember(recentSessions, today, zone, profileId) {
+        homeHistory(recentSessions, today, zone, profileId)
+    }
     val runnableCycleStart = if (
         cycle != null && cycle.profileId == profileId &&
         currentCycleDay?.isRestDay != true &&
@@ -197,7 +211,7 @@ fun HomeScreen(
     }
 
     fun startCycleWorkout(request: CycleStartRequest) {
-        val routine = routines.find { it.id == request.routineId } ?: return
+        val routine = routines.find { it.id == request.routineId && it.profileId == profileId } ?: return
         routineResume.launchCycleRoutine(
             routine = routine,
             cycleId = request.cycleId,
@@ -214,10 +228,14 @@ fun HomeScreen(
             item(key = "launch-pad") {
                 HomeLaunchPad(
                     onConnectP1 = onConnectP1,
+                    today = today,
+                    trainingDays = trainingDays,
+                    completedCycleDays = cycleProgress?.completedDays.orEmpty(),
+                    lastUsed = lastUsed,
                     choices = remember(routines, activeProfile?.id) {
                         routines.filter { it.profileId == activeProfile?.id && it.exercises.isNotEmpty() }
                     },
-                    activeCycle = activeCycle?.takeIf { it.profileId == profileId },
+                    activeCycle = cycle,
                     currentDayNumber = currentCycleDayNumber,
                     currentDayName = currentCycleDay?.name,
                     currentRoutine = currentCycleRoutine,
@@ -232,8 +250,8 @@ fun HomeScreen(
                 )
             }
 
-            item(key = "weekly-compliance") {
-                WeeklyComplianceStrip(history = recentSessions, workoutStreak = workoutStreak)
+            if (trainingDays.isNotEmpty() || (workoutStreak ?: 0) > 0) item(key = "weekly-compliance") {
+                WeeklyComplianceStrip(trainingDays, workoutStreak, today)
             }
 
             if (recentActivityHistory.isNotEmpty()) item(key = "recent-activity") {
@@ -287,10 +305,14 @@ internal fun HomeLaunchPad(
     onCycles: () -> Unit,
     onConnectP1: ((String?) -> Unit)? = null,
     choices: List<Routine> = emptyList(),
+    today: LocalDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
+    trainingDays: Set<Int> = emptySet(),
+    completedCycleDays: Set<Int> = emptySet(),
+    lastUsed: Map<String, Long> = emptyMap(),
 ) {
-    var pickedId by remember(choices.map { it.id }) { mutableStateOf<String?>(null) }
+    var pickedId by remember(assessmentProfileId, activeCycle?.id, choices.firstOrNull()?.profileId) { mutableStateOf<String?>(null) }
     val picked = choices.firstOrNull { it.id == pickedId }
-    var choosing by remember { mutableStateOf(false) }
+    var choosing by remember(assessmentProfileId, activeCycle?.id) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val canStartCycle = runnableCycleStart != null
     val connect = onConnectP1.takeUnless { canStartCycle }
@@ -302,22 +324,39 @@ internal fun HomeLaunchPad(
         },
     )
     Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing)) {
-        if (activeCycle != null) {
+        if (activeCycle != null && runnableCycleStart != null && currentRoutine != null) {
+            HomeTrainingFocus(
+                title = currentRoutine.name,
+                detail = listOfNotNull(
+                    stringResource(Res.string.cycles_day_of, currentDayNumber, activeCycle.days.size),
+                    currentDayName?.takeUnless { it == currentRoutine.name },
+                ).joinToString(" • "),
+                today = today,
+                trainingDays = trainingDays,
+                cycleDay = currentDayNumber,
+                cycleLength = activeCycle.days.size,
+                completedCycleDays = completedCycleDays,
+                actionLabel = activeCycle.name,
+                onClick = onCycles,
+            )
+        } else if (activeCycle != null) {
+            val isRest = activeCycle.days.any { it.dayNumber == currentDayNumber && it.isRestDay }
             PhoenixNavRow(
                 title = activeCycle.name,
                 detail = listOfNotNull(
                     stringResource(Res.string.cycles_day_numbered, currentDayNumber),
-                    currentDayName,
-                    currentRoutine?.name ?: stringResource(Res.string.home_no_routine_assigned),
+                    currentDayName?.takeUnless { isRest },
+                    if (isRest) stringResource(Res.string.cd_rest_day)
+                    else currentRoutine?.name ?: stringResource(Res.string.home_no_routine_assigned),
                 ).distinct().joinToString(" • "),
                 onClick = onCycles,
             )
         }
 
-        if (connect != null && choices.isNotEmpty()) {
+        if (connect != null) {
             val plan = remember(picked) { picked?.let { InnodigymP1Routine.from(it) } }
             val title = picked?.name ?: stringResource(Res.string.p1_free)
-            val detail = if (picked == null || plan == null) stringResource(Res.string.nav_choose_workout) else {
+            val detail = if (picked == null || plan == null) stringResource(Res.string.home_free_hint) else {
                 val count = picked.exercises.size
                 val exercises = if (count == 1) stringResource(Res.string.exercise_count_one)
                     else stringResource(Res.string.exercise_count_other, count)
@@ -325,26 +364,47 @@ internal fun HomeLaunchPad(
                     else stringResource(Res.string.routine_overview_sets_count, plan.sets.size)
                 exercises + " • " + sets
             }
-            PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
-                HomeDisclosure(title, detail, choosing) { choosing = !choosing }
-                if (!choosing && plan != null && plan.sets.isNotEmpty()) {
-                    var preview by remember(pickedId) { mutableStateOf(false) }
-                    HomeSeparator()
-                    HomeDisclosure(stringResource(Res.string.action_preview), null, preview) { preview = !preview }
-                    if (preview) P1RoutinePreview(plan)
-                }
-                if (choosing) {
-                    for (choice in listOf(null) + choices) {
-                        HomeSeparator()
+            val canChoose = choices.isNotEmpty()
+            HomeTrainingFocus(
+                title = title,
+                detail = detail,
+                today = today,
+                trainingDays = trainingDays,
+                expanded = if (canChoose) choosing else null,
+                actionLabel = if (canChoose) stringResource(
+                    if (picked == null) Res.string.nav_choose_workout else Res.string.home_change_routine,
+                ) else null,
+                onClick = if (canChoose) ({ choosing = !choosing }) else null,
+            )
+            if (choosing && canChoose) {
+                // Rank by local history only. A recommendation never changes the connected plan.
+                val byRecency = remember(choices, lastUsed) { choices.sortedByDescending { lastUsed[it.id] } }
+                PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+                    for ((index, choice) in (listOf(null) + byRecency).withIndex()) {
+                        if (index > 0) HomeSeparator()
+                        val last = choice?.let { lastUsed[it.id] }
+                        val selectedChoice = choice?.id == picked?.id
                         PhoenixNavRow(
                             title = choice?.name ?: stringResource(Res.string.p1_free),
-                            endIcon = if (choice?.id == pickedId) Icons.Default.Check else null,
+                            detail = last?.let {
+                                stringResource(Res.string.home_last_session, KmpUtils.formatTimestamp(
+                                    it, stringResource(Res.string.home_recent_activity_date_pattern),
+                                ))
+                            },
+                            modifier = Modifier.semantics { selected = selectedChoice },
+                            endIcon = if (selectedChoice) Icons.Default.Check else null,
                             onClick = {
                                 pickedId = choice?.id
                                 choosing = false
                             },
                         )
                     }
+                }
+            } else if (plan != null && plan.sets.isNotEmpty()) {
+                var preview by remember(pickedId) { mutableStateOf(false) }
+                PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+                    HomeDisclosure(stringResource(Res.string.action_preview), null, preview) { preview = !preview }
+                    if (preview) P1RoutinePreview(plan)
                 }
             }
         }
@@ -379,8 +439,22 @@ internal fun HomeLaunchPad(
         )
         PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
             val routinesAction = actions[1]
-            HomeShortcutRow(routinesAction.label, routinesAction.contentDescription, routinesAction.icon, routinesAction.onClick)
+            HomeShortcutRow(
+                routinesAction.label, routinesAction.contentDescription, routinesAction.icon, routinesAction.onClick,
+                detail = if (connect != null && choices.isEmpty()) stringResource(Res.string.home_routine_hint) else null,
+            )
             HomeSeparator()
+            if (canStartCycle && onConnectP1 != null) {
+                // A standalone P1 connection must not silently apply a cycle's modified prescription.
+                HomeShortcutRow(
+                    label = stringResource(Res.string.p1_connect_direct),
+                    description = stringResource(Res.string.p1_connect_direct),
+                    icon = Icons.Default.Bluetooth,
+                    onClick = { onConnectP1(null) },
+                    detail = stringResource(Res.string.p1_free),
+                )
+                HomeSeparator()
+            }
             if (canStartCycle || connect != null) {
                 HomeShortcutRow(
                     label = stringResource(Res.string.just_lift),
@@ -432,9 +506,11 @@ private fun HomeShortcutRow(
     icon: ImageVector,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    detail: String? = null,
 ) {
     PhoenixNavRow(
         title = label,
+        detail = detail,
         onClick = onClick,
         modifier = Modifier.semantics { contentDescription = description },
         enabled = enabled,
@@ -455,17 +531,8 @@ internal fun HomeAssessmentShortcut(profileId: String?, onNavigate: (String) -> 
 }
 
 @Composable
-internal fun WeeklyComplianceStrip(history: List<WorkoutSession>, workoutStreak: Int?) {
-    val zone = TimeZone.currentSystemDefault()
-    val today = Clock.System.now().toLocalDateTime(zone).date
+internal fun WeeklyComplianceStrip(trainingDays: Set<Int>, workoutStreak: Int?, today: LocalDate) {
     val monday = today.toEpochDays() - today.dayOfWeek.ordinal
-    val activeDates = remember(history, zone, monday) {
-        history.mapNotNullTo(mutableSetOf()) { session ->
-            val date = Instant.fromEpochMilliseconds(session.timestamp).toLocalDateTime(zone).date
-            date.takeIf { it.toEpochDays() - monday in 0..6 }
-        }
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -502,7 +569,7 @@ internal fun WeeklyComplianceStrip(history: List<WorkoutSession>, workoutStreak:
                 val date = LocalDate.fromEpochDays(monday + offset)
                 WeekDate(
                     date = date,
-                    isActive = date in activeDates,
+                    isActive = offset + 1 in trainingDays,
                     isToday = date == today,
                     modifier = Modifier.weight(1f),
                 )

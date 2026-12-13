@@ -12,7 +12,10 @@ struct ContentView: View {
 /// UIViewControllerRepresentable wrapper for Compose Multiplatform
 struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController()
+        if #available(iOS 26.0, *) {
+            AppleGlass.shared.renderer = GlassRenderer()
+        }
+        return MainViewControllerKt.MainViewController()
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {

@@ -3,8 +3,12 @@ package com.devil.phoenixproject.presentation.screen
 import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
 import com.devil.phoenixproject.presentation.components.PhoenixScreenBackground
 import com.devil.phoenixproject.presentation.components.PhoenixNavRow
-import com.devil.phoenixproject.presentation.components.PhoenixButton
-import androidx.compose.material.icons.filled.Person
+import com.devil.phoenixproject.presentation.util.isCompactAccessibilityLayout
+import com.devil.phoenixproject.ui.theme.Spacing
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,11 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.devil.phoenixproject.data.repository.ActiveProfileContext
 import com.devil.phoenixproject.data.repository.ExerciseRepository
@@ -522,23 +522,46 @@ private fun ProfileHeaderCard(
     val switchLabel = stringResource(Res.string.switch_profile)
     val editLabel = stringResource(Res.string.action_edit)
     val deleteLabel = stringResource(Res.string.action_delete)
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val identity: @Composable (Modifier) -> Unit = { width ->
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = width
+                .heightIn(min = Spacing.huge)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(
+                    enabled = !identityMutationInFlight,
+                    role = Role.Button,
+                    onClick = onSwitchProfile,
+                )
+                .padding(vertical = Spacing.small),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.medium),
         ) {
-            ProfileAvatar(profile = profile, isActive = true, size = 56.dp)
-            Text(
-                text = profile.name,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            )
+            ProfileAvatar(profile = profile, size = 56.dp)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = profile.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val accent = if (identityMutationInFlight) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                    Text(
+                        switchLabel,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
+                    )
+                    Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = accent)
+                }
+            }
+        }
+    }
+    val actions: @Composable () -> Unit = {
+        Row {
             IconButton(
                 onClick = onEdit,
                 enabled = !identityMutationInFlight,
@@ -560,18 +583,16 @@ private fun ProfileHeaderCard(
                 }
             }
         }
-        PhoenixButton(
-            label = switchLabel,
-            onClick = onSwitchProfile,
-            enabled = !identityMutationInFlight,
-            icon = Icons.Default.Person,
-            height = 60.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics {
-                    contentDescription = switchLabel
-                    role = Role.Button
-                },
-        )
+    }
+    if (isCompactAccessibilityLayout()) {
+        Column(modifier = modifier, horizontalAlignment = Alignment.End) {
+            identity(Modifier.fillMaxWidth())
+            actions()
+        }
+    } else {
+        Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+            identity(Modifier.weight(1f))
+            actions()
+        }
     }
 }

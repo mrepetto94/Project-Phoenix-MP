@@ -15,6 +15,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.devil.phoenixproject.data.ble.*
 import com.devil.phoenixproject.domain.model.ConnectionState
+import com.devil.phoenixproject.domain.model.CycleDay
+import com.devil.phoenixproject.domain.model.TrainingCycle
+import com.devil.phoenixproject.domain.model.WorkoutSession
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlin.time.Instant
 import com.devil.phoenixproject.domain.model.Exercise
 import com.devil.phoenixproject.domain.model.Routine
 import com.devil.phoenixproject.domain.model.RoutineExercise
@@ -40,6 +46,58 @@ import kotlin.test.assertEquals
 class GlassPhoneRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun trainingDialScopesDatesAndRecencyToLocalProfile() {
+        fun session(time: String, routine: String, profile: String = "me") = WorkoutSession(
+            id = time, timestamp = Instant.parse(time).toEpochMilliseconds(),
+            routineId = routine, profileId = profile,
+        )
+        val monday = session("2026-12-06T23:15:00Z", "rows")
+        val tuesday = session("2026-12-08T11:30:00Z", "rows")
+        val prior = session("2026-12-06T22:15:00Z", "squat")
+        val history = homeHistory(
+            listOf(tuesday, monday, prior, session("2026-12-08T10:00:00Z", "rows"),
+                session("2026-12-09T08:00:00Z", "press", "someone-else"),
+                session("2026-12-11T14:00:00Z", "later")),
+            LocalDate(2026, 12, 10), TimeZone.of("Europe/Zurich"), "me",
+        )
+        assertEquals(setOf(1, 2), history.trainingDays)
+        assertEquals(mapOf("rows" to tuesday.timestamp, "squat" to prior.timestamp), history.lastUsed)
+    }
+
+    @Test fun cycleAndFreeConnectionAreDistinctExplicitActions() {
+        val routine = Routine("rows", "Pull B", createdAt = 0)
+        val cycle = TrainingCycle(
+            "training", "Push Pull Legs", null, (1..7).map { day ->
+                CycleDay("day-$day", "training", day, null, routine.id, false)
+            }, 0L, true,
+        )
+        val request = CycleStartRequest(routine.id, cycle.id, 5)
+        var selections = 0
+        val connections = mutableListOf<String?>()
+        val launches = mutableListOf<CycleStartRequest>()
+        rule.setScreen(ThemeMode.LIGHT) {
+            PhoenixScreenBackground {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding)) {
+                    HomeLaunchPad(
+                        cycle, 5, "Pull B", routine, request, { launches.add(it) }, {}, "profile", {}, {}, {},
+                        { selections++ }, onConnectP1 = { connections.add(it) }, completedCycleDays = setOf(1, 2, 3, 4),
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Giorno 5 di 7").assertIsDisplayed()
+        rule.saveScreen("glass-cycle.png")
+        rule.onNodeWithText("Pull B").performClick()
+        assertEquals(1, selections)
+        assertEquals(0, launches.size)
+        assertEquals(0, connections.size)
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        assertEquals(listOf<String?>(null), connections)
+        assertEquals(0, launches.size)
+        rule.onNodeWithText("Avvia allenamento").performClick()
+        assertEquals(listOf(request), launches)
+    }
+
     @Test fun choosingRoutineIsOfflineUntilExplicitConnect() {
         val selections = mutableListOf<String?>()
         val routine = Routine(
@@ -58,11 +116,13 @@ class GlassPhoneRenderTest {
             PhoenixScreenBackground {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding)) {
                     HomeLaunchPad(null, 1, null, null, null, {}, {}, "profile", {}, {}, {}, {},
-                        onConnectP1 = { selections.add(it) }, choices = listOf(routine))
+                        onConnectP1 = { selections.add(it) }, choices = listOf(routine),
+                        lastUsed = mapOf(routine.id to 1_794_000_000_000L))
                 }
             }
         }
         rule.onNodeWithText("Allenamento libero").performClick()
+        rule.onNodeWithText("Ultima seduta", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Upper A").performClick()
         rule.onNodeWithText("2 serie", substring = true).assertIsDisplayed()
         rule.saveScreen("glass-routine.png")
@@ -146,7 +206,6 @@ class GlassPhoneRenderTest {
                             }
                             HomeLaunchPad(null, 1, null, null, null, {}, { launches++ }, "profile", {}, {}, {}, {},
                                 onConnectP1 = { connections++ })
-                            WeeklyComplianceStrip(emptyList(), null)
                         }
                         val profile = stringResource(Res.string.cd_profile)
                         PhoenixBottomNavigationBar("home", true, false, stringResource(Res.string.tab_stats),

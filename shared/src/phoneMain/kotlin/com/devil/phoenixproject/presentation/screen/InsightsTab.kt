@@ -6,12 +6,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.FlowRow
 import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
 import com.devil.phoenixproject.presentation.components.PhoenixMutedText
-import com.devil.phoenixproject.presentation.components.PhoenixFlatCard
+import com.devil.phoenixproject.presentation.components.PhoenixButton
 import com.devil.phoenixproject.presentation.components.PhoenixFilterPill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +49,8 @@ import com.devil.phoenixproject.presentation.components.charts.HistoryTimePeriod
 import com.devil.phoenixproject.ui.theme.Spacing
 import org.jetbrains.compose.resources.stringResource
 import projectphoenix.shared.generated.resources.Res
+import projectphoenix.shared.generated.resources.empty_no_history_period
+import projectphoenix.shared.generated.resources.import_workout_csv
 import projectphoenix.shared.generated.resources.insights_consistency_so_what
 import projectphoenix.shared.generated.resources.insights_consistency_time
 import projectphoenix.shared.generated.resources.insights_mode_dist_so_what
@@ -95,6 +98,7 @@ fun InsightsTab(
     exerciseRepository: ExerciseRepository,
     modifier: Modifier = Modifier,
     weightUnit: WeightUnit = WeightUnit.KG,
+    onImport: (() -> Unit)? = null,
 ) {
     var selectedPeriod by remember { mutableStateOf(HistoryTimePeriod.ALL) }
 
@@ -126,24 +130,23 @@ fun InsightsTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing),
     ) {
-        // Time period filter pills
-        item {
-            ResponsiveCardWrapper {
-                HistoryPeriodPills(selected = selectedPeriod, onSelect = { selectedPeriod = it })
-            }
+        if (prs.isEmpty() && workoutSessions.isEmpty()) {
+            item { FirstTrainingInsight(onImport = onImport) }
+            return@LazyColumn
         }
 
-        // This Week Summary Card - week-over-week comparison
-        item {
-            InsightWithTakeaway(
-                stringResource(Res.string.insights_weekly_snapshot_time),
-                stringResource(Res.string.insights_weekly_snapshot_so_what),
-            ) {
-                ThisWeekSummaryCard(
-                    workoutSessions = workoutSessions,
-                    personalRecords = prs,
-                    weightUnit = weightUnit,
-                )
+        if (workoutSessions.isNotEmpty()) {
+            item {
+                InsightWithTakeaway(
+                    stringResource(Res.string.insights_weekly_snapshot_time),
+                    stringResource(Res.string.insights_weekly_snapshot_so_what),
+                ) {
+                    ThisWeekSummaryCard(
+                        workoutSessions = workoutSessions,
+                        personalRecords = prs,
+                        weightUnit = weightUnit,
+                    )
+                }
             }
         }
 
@@ -159,13 +162,22 @@ fun InsightsTab(
             }
         }
 
-        // Workout Consistency Gauge
+        if (workoutSessions.isEmpty()) return@LazyColumn
+
         item {
             InsightWithTakeaway(
                 stringResource(Res.string.insights_consistency_time),
                 stringResource(Res.string.insights_consistency_so_what),
             ) {
                 ConsistencyGaugeCard(workoutSessions = workoutSessions)
+            }
+        }
+
+        // The week, PRs and consistency above have fixed windows. Only the charts below
+        // follow the period selection, so keep this control next to the data it changes.
+        item {
+            ResponsiveCardWrapper {
+                HistoryPeriodPills(selected = selectedPeriod, onSelect = { selectedPeriod = it })
             }
         }
 
@@ -199,40 +211,56 @@ fun InsightsTab(
                     WorkoutModeDistributionCard(workoutSessions = filteredSessions)
                 }
             }
-        }
-
-        // Empty state
-        if (prs.isEmpty() && workoutSessions.isEmpty()) {
+        } else {
             item {
                 ResponsiveCardWrapper {
-                    PhoenixFlatCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(24.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Spacing.small),
-                        ) {
-                            Icon(
-                                Icons.Default.Insights,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp),
-                            )
-                            Text(
-                                text = stringResource(Res.string.insights_no_insights_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            PhoenixMutedText(
-                                stringResource(Res.string.insights_no_insights_message),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
+                    PhoenixMutedText(stringResource(Res.string.empty_no_history_period, selectedPeriod.label))
                 }
             }
+        }
+    }
+}
+
+/** A first visit has no trend to draw. Keep the next step in view on smaller phones. */
+@Composable
+internal fun FirstTrainingInsight(
+    modifier: Modifier = Modifier,
+    onImport: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .widthIn(max = PhoenixScreenDefaults.MaxContentWidth)
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.medium, vertical = Spacing.huge),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.small),
+    ) {
+        Icon(
+            Icons.Default.Insights,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(Spacing.huge),
+        )
+        Text(
+            text = stringResource(Res.string.insights_no_insights_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = stringResource(Res.string.insights_no_insights_message),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (onImport != null) {
+            PhoenixButton(
+                label = stringResource(Res.string.import_workout_csv),
+                onClick = onImport,
+                icon = Icons.Default.FileUpload,
+                modifier = Modifier.padding(top = Spacing.medium),
+            )
         }
     }
 }

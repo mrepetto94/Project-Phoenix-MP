@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -219,6 +221,20 @@ private fun SmartInsightsContent(
         return
     }
 
+    // A returning lifter may have older exercises even when the 28-day window is empty.
+    if (sessionSummaries.isEmpty() && exerciseLastPerformed.isEmpty() && weightHistory.isEmpty()) {
+        PhoenixScreenBackground(modifier) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PhoenixScreenDefaults.ContentPadding,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item { FirstTrainingInsight() }
+            }
+        }
+        return
+    }
+
     // Compute all insights from the same fetch anchor timestamp (Option A).
     val weeklyVolume = remember(sessionSummaries, anchorNowMs) {
         SmartSuggestionsEngine.computeWeeklyVolume(sessionSummaries, anchorNowMs)
@@ -244,7 +260,7 @@ private fun SmartInsightsContent(
     PhoenixScreenBackground(modifier) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing),
+            verticalArrangement = Arrangement.spacedBy(Spacing.large),
             contentPadding = PhoenixScreenDefaults.ContentPadding,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -284,7 +300,7 @@ private fun InsightSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier) {
-        PhoenixSectionTitle(title)
+        PhoenixSectionTitle(title, Modifier.semantics { heading() })
         content()
         if (caption != null) {
             PhoenixMutedText(caption, modifier = Modifier.padding(start = 2.dp, top = 8.dp, end = 2.dp))

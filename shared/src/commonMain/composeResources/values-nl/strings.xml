@@ -10,6 +10,12 @@
      Technical terms like "Phoenix", "Just Lift", "Echo", "TUT", "AMRAP", "1RM" stay in English.
 -->
 <resources>
+    <string name="p1_reported_load">Op de P1 Max • %1$d kg per kabel • %2$s</string>
+    <string name="p1_awaiting_machine">Wachten op de P1 Max…</string>
+    <string name="p1_matches_machine">Gelijk aan de P1 Max</string>
+    <string name="p1_load_draft">Nog niet toegepast</string>
+    <string name="p1_rest">Rust</string>
+
     <string name="app_name">Phoenix</string>
 
     <!-- ==================== Common actions ==================== -->
@@ -2397,4 +2403,10 @@
     <string name="tab_insights">Tips</string>
     <string name="tab_home">Start</string>
     <string name="tab_settings">Opties</string>
+    <string name="home_dial_today">Vandaag</string>
+    <string name="home_dial_week">Trainingsdagen deze week: %1$d.</string>
+    <string name="home_free_hint">Kies het gewicht en de modus na het verbinden.</string>
+    <string name="home_routine_hint">Plan oefeningen en sets.</string>
+    <string name="home_change_routine">Training wijzigen</string>
+    <string name="home_last_session">Laatste training • %1$s</string>
 </resources>

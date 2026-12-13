@@ -14,14 +14,14 @@ val Typography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 64.sp, // Expressive: Increased from 57sp
         lineHeight = 72.sp, // Expressive: Increased from 64sp
-        letterSpacing = (-0.25).sp,
+        letterSpacing = (-2.2).sp,
     ),
     displayMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 50.sp, // Expressive: Increased from 45sp
         lineHeight = 58.sp, // Expressive: Increased from 52sp
-        letterSpacing = 0.sp,
+        letterSpacing = (-1.5).sp,
     ),
     displaySmall = TextStyle(
         fontFamily = FontFamily.Default,
@@ -36,21 +36,21 @@ val Typography = Typography(
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
         fontSize = 34.sp,
         lineHeight = 41.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-1.1).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.86).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.65).sp,
     ),
 
     // Title styles (card headers, section titles) - Expressive: Larger
@@ -59,21 +59,21 @@ val Typography = Typography(
         fontWeight = FontWeight.Bold, // Expressive: Changed from SemiBold to Bold
         fontSize = 21.sp,
         lineHeight = 27.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.42).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
         fontSize = 17.sp,
         lineHeight = 23.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.32).sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = (-0.2).sp,
     ),
 
     // Body styles (content text) - Headings always outweigh body copy
@@ -112,14 +112,14 @@ val Typography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
+        letterSpacing = 0.06.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
+        letterSpacing = 0.03.sp,
     ),
 )
 

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="p1_reported_load">On P1 Max • %1$d kg per cable • %2$s</string>
+    <string name="p1_awaiting_machine">Waiting for P1 Max…</string>
+    <string name="p1_matches_machine">Matches P1 Max</string>
+    <string name="p1_load_draft">Not applied</string>
+    <string name="p1_rest">Rest</string>
+
     <string name="app_name">Phoenix</string>
 
     <!-- ==================== Common actions ==================== -->
@@ -2393,4 +2399,10 @@
     <string name="tab_insights">Insights</string>
     <string name="tab_home">Home</string>
     <string name="tab_settings">Settings</string>
+    <string name="home_dial_today">Today</string>
+    <string name="home_dial_week">Days trained this week: %1$d.</string>
+    <string name="home_free_hint">Choose weight and mode after connecting.</string>
+    <string name="home_routine_hint">Plan exercises and sets.</string>
+    <string name="home_change_routine">Change workout</string>
+    <string name="home_last_session">Last session • %1$s</string>
 </resources>

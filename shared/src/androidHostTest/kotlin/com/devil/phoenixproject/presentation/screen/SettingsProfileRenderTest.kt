@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -169,15 +170,15 @@ class SettingsProfileRenderTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Settings() {
+    private fun Settings(mode: ThemeMode = ThemeMode.DARK, onSelect: (ThemeMode) -> Unit = {}) {
         Surface {
             SettingsTab(
                 enableVideoPlayback = true,
-                themeMode = ThemeMode.DARK,
+                themeMode = mode,
                 dynamicColorAvailable = true,
                 dynamicColorEnabled = false,
                 onEnableVideoPlaybackChange = {},
-                onThemeModeChange = {},
+                onThemeModeChange = onSelect,
                 onDynamicColorEnabledChange = {},
                 onDeleteAllWorkouts = {},
                 onNavigateToConnectionLogs = {},
@@ -205,6 +206,17 @@ class SettingsProfileRenderTest {
     }
 
     @Test
+    fun themePreviewsExposeSelectionAndApplyEachMode() {
+        val mode = androidx.compose.runtime.mutableStateOf(ThemeMode.SYSTEM)
+        rule.setScreen(ThemeMode.LIGHT) { Settings(mode.value) { mode.value = it } }
+        rule.onNodeWithText("System").assertIsSelected()
+        for ((label, expected) in listOf("Dark" to ThemeMode.DARK, "Light" to ThemeMode.LIGHT, "System" to ThemeMode.SYSTEM)) {
+            rule.onNodeWithText(label).performClick().assertIsSelected()
+            rule.runOnIdle { assertEquals(expected, mode.value) }
+        }
+    }
+
+    @Test
     fun settingsDark() {
         rule.setScreen(ThemeMode.DARK) { Settings() }
         rule.saveScreen("settings-dark.png")
@@ -212,7 +224,7 @@ class SettingsProfileRenderTest {
 
     @Test
     fun settingsLight() {
-        rule.setScreen(ThemeMode.LIGHT) { Settings() }
+        rule.setScreen(ThemeMode.LIGHT) { Settings(ThemeMode.LIGHT) }
         rule.saveScreen("settings-light.png")
     }
 
@@ -350,10 +362,11 @@ class SettingsProfileRenderTest {
         var rack = 0
         var custom = 0
         var badges = 0
+        var switches = 0
         rule.setScreen(ThemeMode.DARK) {
             Surface {
                 ProfileScreen(
-                    onOpenProfileSwitcher = {},
+                    onOpenProfileSwitcher = { switches++ },
                     onNavigateToExerciseDetail = {},
                     onNavigateToEquipmentRack = { rack++ },
                     onNavigateToCustomEquipment = { custom++ },
@@ -371,10 +384,12 @@ class SettingsProfileRenderTest {
                 )
             }
         }
+        rule.onNodeWithText("Switch Profile").performClick()
         rule.onNodeWithText("Achievements").performClick()
         rule.onNodeWithText("Equipment Rack").performClick()
         rule.onNodeWithText("Custom Equipment").performClick()
         rule.runOnIdle {
+            assertEquals(1, switches)
             assertEquals(1, badges)
             assertEquals(1, rack)
             assertEquals(1, custom)

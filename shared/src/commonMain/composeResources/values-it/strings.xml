@@ -10,6 +10,12 @@
      Brand and technical terms (Phoenix, Just Lift, Echo, Old School, Pump, TUT, AMRAP, 1RM, VBT, BLE, CSV, ECG, EMG, HRR-60) stay intact.
 -->
 <resources>
+    <string name="p1_reported_load">Sulla P1 Max • %1$d kg per cavo • %2$s</string>
+    <string name="p1_awaiting_machine">In attesa della P1 Max…</string>
+    <string name="p1_matches_machine">Come sulla P1 Max</string>
+    <string name="p1_load_draft">Da applicare</string>
+    <string name="p1_rest">Recupero</string>
+
     <string name="app_name">Phoenix</string>
 
     <!-- ==================== Common actions ==================== -->
@@ -2369,4 +2375,10 @@
     <string name="tab_insights">Consigli</string>
     <string name="tab_home">Home</string>
     <string name="tab_settings">Opzioni</string>
+    <string name="home_dial_today">Oggi</string>
+    <string name="home_dial_week">Giorni di allenamento questa settimana: %1$d.</string>
+    <string name="home_free_hint">Scegli peso e modalità dopo la connessione.</string>
+    <string name="home_routine_hint">Organizza esercizi e serie.</string>
+    <string name="home_change_routine">Cambia allenamento</string>
+    <string name="home_last_session">Ultima seduta • %1$s</string>
 </resources>

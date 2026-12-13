@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Spanish (Español) -->
 <resources>
+    <string name="p1_reported_load">En la P1 Max • %1$d kg por cable • %2$s</string>
+    <string name="p1_awaiting_machine">Esperando a la P1 Max…</string>
+    <string name="p1_matches_machine">Coincide con la P1 Max</string>
+    <string name="p1_load_draft">Sin aplicar</string>
+    <string name="p1_rest">Descanso</string>
+
     <string name="app_name">Phoenix</string>
 
     <!-- ==================== Common actions ==================== -->
@@ -2389,4 +2395,10 @@
     <string name="tab_insights">Ideas</string>
     <string name="tab_home">Inicio</string>
     <string name="tab_settings">Ajustes</string>
+    <string name="home_dial_today">Hoy</string>
+    <string name="home_dial_week">Días de entrenamiento esta semana: %1$d.</string>
+    <string name="home_free_hint">Elige peso y modo tras conectar.</string>
+    <string name="home_routine_hint">Organiza ejercicios y series.</string>
+    <string name="home_change_routine">Cambiar entrenamiento</string>
+    <string name="home_last_session">Última sesión • %1$s</string>
 </resources>

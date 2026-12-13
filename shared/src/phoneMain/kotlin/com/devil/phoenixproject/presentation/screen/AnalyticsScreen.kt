@@ -2,6 +2,7 @@ package com.devil.phoenixproject.presentation.screen
 
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectableGroup
+import com.devil.phoenixproject.presentation.util.LocalPlatformAccessibilitySettings
 import com.devil.phoenixproject.presentation.util.isCompactAccessibilityLayout
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -74,23 +75,25 @@ private fun ProgressTab(
     ) {
         val sectionGap = PhoenixScreenDefaults.SectionSpacing - PhoenixScreenDefaults.RowSpacing
 
-        // Lifetime Stats Card at the top
-        item {
-            Box(modifier = widthModifier.padding(bottom = sectionGap)) {
-                LifetimeStatsCard(
-                    workoutSessions = workoutSessions,
-                    exerciseRepository = exerciseRepository,
-                    weightUnit = weightUnit,
-                )
+        if (workoutSessions.isNotEmpty()) {
+            // Lifetime Stats Card at the top
+            item {
+                Box(modifier = widthModifier.padding(bottom = sectionGap)) {
+                    LifetimeStatsCard(
+                        workoutSessions = workoutSessions,
+                        exerciseRepository = exerciseRepository,
+                        weightUnit = weightUnit,
+                    )
+                }
             }
-        }
 
-        // Workout Mode Distribution Card
-        item {
-            Box(modifier = widthModifier.padding(bottom = sectionGap)) {
-                WorkoutModeDistributionCard(
-                    workoutSessions = workoutSessions,
-                )
+            // Workout Mode Distribution Card
+            item {
+                Box(modifier = widthModifier.padding(bottom = sectionGap)) {
+                    WorkoutModeDistributionCard(
+                        workoutSessions = workoutSessions,
+                    )
+                }
             }
         }
 
@@ -295,10 +298,7 @@ fun AnalyticsScreen(
         }
     }
 
-    // Sync pager with tab selection
-    LaunchedEffect(pagerState.currentPage) {
-        // Update occurs when user swipes
-    }
+    val reduceMotion = LocalPlatformAccessibilitySettings.current.reduceMotion
 
     // Export / Import sits in the shell's top bar, withdrawn as soon as this screen stops being
     // resumed; without a shell (tests, previews) it sits beside the tabs.
@@ -329,10 +329,15 @@ fun AnalyticsScreen(
                 modifier = Modifier
                     .widthIn(max = PhoenixScreenDefaults.MaxContentWidth)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                    .padding(horizontal = PhoenixScreenDefaults.HorizontalPadding)
+                    .padding(top = Spacing.small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val selectTab: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page) } }
+                val selectTab: (Int) -> Unit = { page ->
+                    scope.launch {
+                        if (reduceMotion) pagerState.scrollToPage(page) else pagerState.animateScrollToPage(page)
+                    }
+                }
                 if (isCompactAccessibilityLayout()) {
                     // Three equal segments break words at large text sizes; pills wrap instead.
                     FlowRow(
@@ -369,6 +374,11 @@ fun AnalyticsScreen(
                 when (page) {
                     0 -> InsightsTab(
                         prs = personalRecords,
+                        onImport = if (isHistoryLoading || isImporting || isExporting || launchCsvFilePicker) {
+                            null
+                        } else {
+                            { launchCsvFilePicker = true }
+                        },
                         workoutSessions = workoutHistory,
                         exerciseRepository = viewModel.exerciseRepository,
                         weightUnit = weightUnit,

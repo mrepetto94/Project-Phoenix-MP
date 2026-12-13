@@ -1,5 +1,9 @@
 package com.devil.phoenixproject.presentation.screen
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.devil.phoenixproject.presentation.components.GlassControls
+import com.devil.phoenixproject.presentation.components.LocalGlassControls
 import com.devil.phoenixproject.presentation.components.ShellScreenActions
 import com.devil.phoenixproject.presentation.components.phoenixGlass
 import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
@@ -483,7 +487,15 @@ fun EnhancedMainScreen(
         val globalSettings by viewModel.globalSettings.collectAsState()
         val topBarActions = remember { TopBarActionsState() }
 
+        // Native views are drawn above the main canvas. While a blocking overlay
+        // owns input, leave only the shared, non-overlay controls behind its scrim.
+        val blockNativeControls = trainerDialog != null || connectionLostDuringWorkout ||
+            machineSafetyUiState is MachineSafetyUiState.Visible || machineSafetyRecoveryInProgress ||
+            switcherState.showSwitcher || switcherState.showAddDialog || switcherState.recoveryRequired ||
+            switchingInFlight || connectionError != null || connectionState is ConnectionState.Scanning
+        val glassControls = LocalGlassControls.current
         CompositionLocalProvider(
+            LocalGlassControls provides if (blockNativeControls) null else glassControls,
             LocalTopBarActions provides topBarActions,
             LocalWindowSizeClass provides windowSizeClass,
             LocalPlatformAccessibilitySettings provides platformAccessibilitySettings,
@@ -600,7 +612,8 @@ fun EnhancedMainScreen(
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = phoenixTopAppBarContainerColor(MaterialTheme.colorScheme),
+                                containerColor = if (shouldShowBottomBar) MaterialTheme.colorScheme.surfaceContainerLowest
+                                    else phoenixTopAppBarContainerColor(MaterialTheme.colorScheme),
                                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                                 actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                             ),
@@ -906,6 +919,36 @@ internal fun PhoenixBottomNavigationBar(
         BottomNavItem.PROFILE to profileContentDescription,
         BottomNavItem.SETTINGS to stringResource(Res.string.tab_settings),
     )
+    val nativeBar = LocalGlassControls.current
+    val settings = LocalPlatformAccessibilitySettings.current
+    if (nativeBar != null && !settings.reduceTransparency) {
+        val selected = when {
+            isHomeRoute -> BottomNavItem.HOME
+            else -> BottomNavItem.entries.firstOrNull { it.route == currentRoute }
+        }
+        val scheme = MaterialTheme.colorScheme
+        val compact = isCompactHeight || LocalDensity.current.fontScale > 1.15f
+        nativeBar(
+            GlassControls(
+                labels = BottomNavItem.entries.map { labels.getValue(it) },
+                spokenLabels = listOf(analyticsContentDescription, insightsContentDescription,
+                    homeContentDescription, profileContentDescription, settingsContentDescription),
+                selectedIndex = selected?.ordinal ?: -1,
+                accentArgb = scheme.primary.toArgb(),
+                badgeArgb = profileBadgeColor?.toArgb() ?: 0,
+                dark = scheme.background.luminance() < .5f,
+                compact = compact,
+                reduceMotion = settings.reduceMotion,
+                profileActionLabel = openProfileSwitcherDescription,
+                actions = listOf(onAnalyticsClick, onInsightsClick, onHomeClick, onProfileClick, onSettingsClick),
+                switchProfile = onProfileLongClick,
+            ),
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = Spacing.medium, vertical = Spacing.extraSmall)
+                .height(if (compact) 58.dp else 68.dp),
+        )
+        return
+    }
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
     Box(
@@ -1319,6 +1362,30 @@ internal fun ConnectionStatusIndicator(
         isError -> stringResource(Res.string.reconnect)
         !isConnected && !isConnecting -> stringResource(Res.string.main_connect_full_click)
         else -> buttonText
+    }
+    val nativeBar = LocalGlassControls.current
+    val settings = LocalPlatformAccessibilitySettings.current
+    if (nativeBar != null && compact && !settings.reduceTransparency) {
+        nativeBar(
+            GlassControls(
+                labels = listOf(buttonText),
+                spokenLabels = listOf(contentDescription),
+                selectedIndex = 0,
+                accentArgb = tint.toArgb(),
+                dark = MaterialTheme.colorScheme.background.luminance() < .5f,
+                compact = true,
+                reduceMotion = settings.reduceMotion,
+                connectionSymbol = when {
+                    isConnected -> "checkmark"
+                    isConnecting -> "waveform"
+                    isError -> "exclamationmark.triangle"
+                    else -> "dot.radiowaves.left.and.right"
+                },
+                actions = listOf(onToggleConnection),
+            ),
+            Modifier.padding(end = Spacing.small).size(Spacing.huge),
+        )
+        return
     }
     Box(
         modifier = Modifier

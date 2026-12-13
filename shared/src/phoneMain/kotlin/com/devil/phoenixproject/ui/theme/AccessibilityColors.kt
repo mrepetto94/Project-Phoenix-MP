@@ -105,7 +105,7 @@ internal val DarkAccessibilityPalette = AccessibilityColors(
  */
 internal val LightAccessibilityPalette = AccessibilityColors(
     // Semantic status
-    success = Color(0xFF15803D),
+    success = Color(0xFF00745D),
     error = Color(0xFFB91C1C),
     warning = Color(0xFFB45309),
     neutral = Color(0xFF475569),

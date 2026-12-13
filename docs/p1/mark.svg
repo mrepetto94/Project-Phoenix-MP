@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tile" x1=".13" y1="0" x2=".85" y2="1">
+      <stop stop-color="#2868f5"/><stop offset=".52" stop-color="#174acc"/><stop offset="1" stop-color="#092b84"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2=".82" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#d7edff"/>
+    </linearGradient>
+    <linearGradient id="line" x1="1" y1=".1" x2="0" y2="1">
+      <stop stop-color="#b4ffed"/><stop offset="1" stop-color="#58eed0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <g transform="translate(94 0) skewX(-11)">
+    <path fill="url(#wing)" d="M205 232 Q205 206 231 206 H590 C743 206 841 298 841 438 C841 577 739 677 586 677 H498 Q474 677 474 653 V573 Q474 549 498 549 H585 C661 549 705 505 705 438 C705 373 661 334 585 334 H324 C258 334 205 289 205 232Z"/>
+    <path fill="url(#line)" d="M284 427 Q284 402 309 402 H568 A43 43 0 0 1 568 488 H455 Q421 488 421 522 V693 C421 766 362 823 304 823 Q284 823 284 802Z"/>
+  </g>
+</svg>

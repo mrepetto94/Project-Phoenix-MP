@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -36,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -179,25 +182,11 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
         progress = plan.finishRest()
     }
 
-    PhoenixModalDialogFrame(
-        title = stringResource(Res.string.p1_trainer_name),
-        subtitle = routine?.name,
+    P1PanelFrame(
+        routineName = routine?.name,
+        stopEnabled = state != null,
+        onStop = { send(InnodigymP1Action.Stop) },
         onDismiss = onDismiss,
-        dismissOnClickOutside = false,
-        actions = {
-            PhoenixButton(stringResource(Res.string.disconnect), onDismiss, Modifier.weight(1f))
-            // Stop stays in the pinned action row, independent of the scrollable controls.
-            val colors = MaterialTheme.colorScheme
-            MaterialTheme(colorScheme = colors.copy(primary = colors.error, onPrimary = colors.onError)) {
-                PhoenixButton(
-                    stringResource(Res.string.action_stop),
-                    { send(InnodigymP1Action.Stop) },
-                    Modifier.weight(1f),
-                    style = PhoenixButtonStyle.Primary,
-                    enabled = state != null,
-                )
-            }
-        },
     ) {
         if (state == null) {
             val error = when (failure) {
@@ -215,59 +204,19 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 PhoenixButton(stringResource(Res.string.action_retry), { attempt++ }, Modifier.fillMaxWidth(),
                     style = PhoenixButtonStyle.Primary)
             }
-            return@PhoenixModalDialogFrame
+            return@P1PanelFrame
         }
 
-        if (set != null && !choosing && !state.mayBeRunning && state.canConfigure && plan.restSeconds == 0) {
+        if (set != null && !choosing && plan.restSeconds == 0 && (state.canConfigure || state.mayBeRunning)) {
             P1SetTitle(set)
         }
         val telemetry = state.telemetry
-        val liveMode = InnodigymP1Mode.entries.find { it.code == telemetry.modeRaw }
-        val loads = telemetry.loadFieldsRaw
-        val actual = if (loads[0] == loads[1] && loads[0] % 10 == 0) loads[0] / 10 else null
-        if (liveMode != null && actual != null && telemetry.modeRaw == telemetry.secondModeRaw) {
-            // The read-back remains separate from the draft load until the device confirms it.
-            Row(
-                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PhoenixStatusDot(AccessibilityTheme.colors.connectedGreen)
-                Text(
-                    stringResource(Res.string.cd_trainer_connected) + " • " +
-                        liveMode.label() + " • $actual " + stringResource(Res.string.weight_kg_per_cable),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            Text(stringResource(Res.string.p1_control_failed), color = MaterialTheme.colorScheme.error)
-        }
+        P1MachineReadout(state)
         val showCount = state.mayBeRunning || (
             !choosing && resultOwner === session &&
                 (if (plan == null) resultPlan == null else plan.ownsP1Count(resultPlan))
             )
-        count?.takeIf { showCount }?.let { reps ->
-            val label = when {
-                !reps.valid -> stringResource(Res.string.p1_unverified)
-                reps.first == reps.second -> stringResource(Res.string.recovery_reps_count, reps.first)
-                else -> stringResource(Res.string.p1_counters, reps.first, reps.second)
-            }
-            val prefix = if (state.mayBeRunning) "" else stringResource(Res.string.p1_previous) + " • "
-            val liveCount = state.mayBeRunning && reps.valid && reps.first == reps.second
-            Text(
-                prefix + label,
-                modifier = Modifier.fillMaxWidth(),
-                style = if (liveCount) MaterialTheme.typography.displayMedium else MaterialTheme.typography.bodyMedium,
-                color = if (reps.valid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                textAlign = if (state.mayBeRunning) TextAlign.Center else TextAlign.Start,
-            )
-            if (reps.settling) Text(
-                stringResource(Res.string.p1_wait_reps),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        count?.takeIf { showCount }?.let { P1CountReadout(it, state.mayBeRunning) }
         if (state.mayBeRunning || !state.canConfigure) {
             if (telemetry.phaseOneRaw == 4 && telemetry.phaseTwoRaw == 4) {
                 Text(
@@ -279,7 +228,7 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 )
             }
             Text(stringResource(if (extendedTrial) Res.string.p1_safety_long else Res.string.p1_control_safety))
-            return@PhoenixModalDialogFrame
+            return@P1PanelFrame
         }
         if (choosing) {
             PhoenixButton(stringResource(Res.string.action_back), { choosing = false }, Modifier.fillMaxWidth())
@@ -294,7 +243,7 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 }, Modifier.fillMaxWidth(), enabled = item.exercises.isNotEmpty())
             }
             if (routines.isEmpty()) Text(stringResource(Res.string.empty_no_routines_message))
-            return@PhoenixModalDialogFrame
+            return@P1PanelFrame
         }
         val routinePicker: @Composable () -> Unit = {
             PhoenixNavRow(
@@ -310,18 +259,19 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
                 Text(stringResource(if (plan.sets.isEmpty()) Res.string.routine_editor_empty_prompt else Res.string.rest_workout_complete))
                 PhoenixButton(stringResource(Res.string.p1_free), { routine = null }, Modifier.fillMaxWidth())
                 routinePicker()
-                return@PhoenixModalDialogFrame
+                return@P1PanelFrame
             }
             if (plan.restSeconds > 0) {
-                P1RestContent(set, remaining) { progress = plan.finishRest() }
+                val total = plan.sets.getOrNull(plan.index - 1)?.restSeconds ?: plan.restSeconds
+                P1RestContent(set, remaining, total) { progress = plan.finishRest() }
                 routinePicker()
-                return@PhoenixModalDialogFrame
+                return@P1PanelFrame
             }
         }
         if (set?.isBodyweight == true) {
             Text(stringResource(Res.string.label_bodyweight))
         } else {
-            P1LoadControls(state, plan, ready, ::send) { mode, kg ->
+            P1LoadControls(state, plan, ready, ::send, applying = pending is InnodigymP1Action.Configure) { mode, kg ->
                 if (plan != null) progress = plan.withOverride(mode, kg)
             }
         }
@@ -343,34 +293,136 @@ private fun P1Session(routines: List<Routine>, initial: Routine?, onDismiss: () 
     }
 }
 
+@Composable
+internal fun P1PanelFrame(
+    routineName: String?,
+    stopEnabled: Boolean,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PhoenixModalDialogFrame(
+        title = stringResource(Res.string.p1_trainer_name),
+        subtitle = routineName,
+        onDismiss = onDismiss,
+        dismissOnClickOutside = false,
+        actions = {
+            PhoenixButton(stringResource(Res.string.disconnect), onDismiss, Modifier.weight(1f))
+            // Stop stays in the pinned action row, independent of the scrollable controls.
+            val colors = MaterialTheme.colorScheme
+            MaterialTheme(colorScheme = colors.copy(primary = colors.error, onPrimary = colors.onError)) {
+                PhoenixButton(
+                    stringResource(Res.string.action_stop),
+                    onStop,
+                    Modifier.weight(1f),
+                    style = PhoenixButtonStyle.Primary,
+                    enabled = stopEnabled,
+                )
+            }
+        },
+        content = content,
+    )
+}
+
 /** A completed set may still be accumulating reports during its own recovery.
  * Advancing to a new set or choosing another routine retires its count. */
 internal fun InnodigymP1Routine.ownsP1Count(source: InnodigymP1Routine?): Boolean =
     this === source ||
         (source != null && restSeconds > 0 && sets === source.sets && index == source.index + 1)
 
+/** Only the last symmetric machine report belongs here, never the edited values. */
+@Composable
+internal fun P1MachineReadout(state: InnodigymP1ControlState) {
+    val telemetry = state.telemetry
+    val mode = InnodigymP1Mode.entries.find { it.code == telemetry.modeRaw }
+    val loads = telemetry.loadFieldsRaw
+    if (mode == null || telemetry.secondModeRaw != mode.code || loads[0] != loads[1] || loads[0] % 10 != 0) {
+        Text(stringResource(Res.string.p1_control_failed), color = MaterialTheme.colorScheme.error)
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PhoenixStatusDot(AccessibilityTheme.colors.connectedGreen)
+        Text(
+            stringResource(Res.string.p1_reported_load, loads[0] / 10, mode.label()),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+internal fun P1CountReadout(reps: InnodigymP1Count, running: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val paired = reps.first == reps.second
+    if (running && reps.valid && paired) {
+        val description = stringResource(Res.string.recovery_reps_count, reps.first)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            WorkoutMetric(
+                value = reps.first.toString(),
+                modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+            )
+            Text(
+                stringResource(Res.string.label_reps),
+                modifier = Modifier.clearAndSetSemantics {},
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    } else {
+        // Do not collapse asymmetric channels to a single, potentially misleading figure.
+        val label = when {
+            !reps.valid -> stringResource(Res.string.p1_unverified)
+            paired -> stringResource(Res.string.recovery_reps_count, reps.first)
+            else -> stringResource(Res.string.p1_counters, reps.first, reps.second)
+        }
+        val prefix = if (running) "" else stringResource(Res.string.p1_previous) + " • "
+        Text(
+            prefix + label,
+            modifier = Modifier.fillMaxWidth(),
+            style = if (running) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleSmall,
+            color = when {
+                !reps.valid -> colors.error
+                !paired -> AccessibilityTheme.colors.warning
+                else -> colors.onSurface
+            },
+            textAlign = if (running) TextAlign.Center else TextAlign.Start,
+        )
+    }
+    if (reps.settling) Text(
+        stringResource(Res.string.p1_wait_reps),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+    )
+}
+
 @Composable
 private fun P1SetTitle(set: InnodigymP1Set) {
-    Text(
-        set.exerciseName,
-        modifier = Modifier.semantics { heading() },
-        style = MaterialTheme.typography.titleLarge,
-    )
     val target = when {
         set.durationSeconds != null -> stringResource(Res.string.hud_seconds_short, set.durationSeconds)
         set.reps != null -> stringResource(Res.string.label_reps) + " " + set.reps
         else -> stringResource(Res.string.label_amrap)
     }
-    Text(
-        stringResource(Res.string.rest_set_of, set.setNumber, set.setCount) + " • " + target,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (set.isWarmup) Text(stringResource(Res.string.hud_warmup_label))
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        Text(
+            set.exerciseName,
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            stringResource(Res.string.rest_set_of, set.setNumber, set.setCount) + " • " + target,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (set.isWarmup) Text(stringResource(Res.string.hud_warmup_label))
+    }
 }
 
 @Composable
-internal fun P1RestContent(next: InnodigymP1Set, remaining: Int, onSkip: () -> Unit) {
+internal fun P1RestContent(next: InnodigymP1Set, remaining: Int, total: Int, onSkip: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(Res.string.rest_seconds_remaining, remaining)
     Column(
@@ -378,20 +430,19 @@ internal fun P1RestContent(next: InnodigymP1Set, remaining: Int, onSkip: () -> U
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            stringResource(Res.string.rest_time),
-            style = MaterialTheme.typography.labelMedium,
+            stringResource(Res.string.p1_rest),
+            style = MaterialTheme.typography.titleMedium,
             color = colors.onSurfaceVariant,
         )
-        Text(
-            formatRestTime(remaining),
+        WorkoutMetric(
+            value = formatRestTime(remaining),
             modifier = Modifier.clearAndSetSemantics { contentDescription = description },
-            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-            color = colors.primary,
         )
+        RestScale(remaining, total)
     }
     Column(
         Modifier.fillMaxWidth()
-            .background(colors.surfaceContainerHigh, MaterialTheme.shapes.medium)
+            .background(colors.surfaceContainer, MaterialTheme.shapes.medium)
             .padding(Spacing.medium),
         verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
     ) {
@@ -401,7 +452,15 @@ internal fun P1RestContent(next: InnodigymP1Set, remaining: Int, onSkip: () -> U
             color = colors.primary,
         )
         P1SetTitle(next)
-        if (next.isBodyweight) Text(stringResource(Res.string.label_bodyweight))
+        Text(
+            when {
+                next.isBodyweight -> stringResource(Res.string.label_bodyweight)
+                next.kg == null -> stringResource(Res.string.p1_needs_load)
+                else -> "${next.kg} " + stringResource(Res.string.weight_kg_per_cable) + " • " + next.mode.label()
+            },
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.onSurface,
+        )
     }
     PhoenixButton(stringResource(Res.string.rest_skip), onSkip, Modifier.fillMaxWidth())
 }
@@ -515,6 +574,7 @@ internal fun P1LoadControls(
     plan: InnodigymP1Routine?,
     ready: Boolean,
     send: (InnodigymP1Action) -> Unit,
+    applying: Boolean = false,
     onOverride: (InnodigymP1Mode, Int) -> Unit,
 ) {
     val set = plan?.current
@@ -542,44 +602,64 @@ internal fun P1LoadControls(
         return
     }
     val matches = state.matches(mode, weight * 10)
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
-            .padding(Spacing.small),
-        verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .background(colors.surfaceContainer, MaterialTheme.shapes.large)
+            .padding(horizontal = Spacing.small, vertical = Spacing.extraSmall),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (range.first != range.last) {
-            FilledTonalIconButton(
-                onClick = { select(mode, weight - 1) },
-                modifier = Modifier.size(Spacing.huge),
-                enabled = ready && weight > range.first,
-            ) {
-                Icon(Icons.Default.Remove, contentDescription = stringResource(Res.string.cd_decrease_weight))
-            }
+        val status = when {
+            applying -> Res.string.p1_awaiting_machine
+            matches -> Res.string.p1_matches_machine
+            else -> Res.string.p1_load_draft
         }
-        Column(
-            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Text(
+            stringResource(status),
+            modifier = Modifier.padding(top = Spacing.small)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.labelLarge,
+            color = if (!applying && matches) AccessibilityTheme.colors.connectedGreen else colors.primary,
+            textAlign = TextAlign.Center,
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.extraSmall),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(weight.toString(), style = MaterialTheme.typography.displayMedium)
-            Text(
-                stringResource(Res.string.weight_kg_per_cable),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-        if (range.first != range.last) {
-            FilledTonalIconButton(
-                onClick = { select(mode, weight + 1) },
-                modifier = Modifier.size(Spacing.huge),
-                enabled = ready && weight < range.last,
+            if (range.first != range.last) {
+                FilledTonalIconButton(
+                    onClick = { select(mode, weight - 1) },
+                    modifier = Modifier.size(Spacing.huge),
+                    enabled = ready && weight > range.first,
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = stringResource(Res.string.cd_decrease_weight))
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.cd_increase_weight))
+                WorkoutMetric(weight.toString(), style = MaterialTheme.typography.displayLarge)
+                Text(
+                    stringResource(Res.string.weight_kg_per_cable),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (range.first != range.last) {
+                FilledTonalIconButton(
+                    onClick = { select(mode, weight + 1) },
+                    modifier = Modifier.size(Spacing.huge),
+                    enabled = ready && weight < range.last,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.cd_increase_weight))
+                }
             }
         }
-    }
-    P1ModePicker(mode, ready) { next ->
-        if (next != mode) select(next, next.allowedKg.first)
+        P1ModePicker(mode, ready) { next ->
+            if (next != mode) select(next, next.allowedKg.first)
+        }
     }
     if (!matches) {
         PhoenixButton(

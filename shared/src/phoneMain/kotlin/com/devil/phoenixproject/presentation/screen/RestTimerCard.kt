@@ -1,11 +1,5 @@
 package com.devil.phoenixproject.presentation.screen
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -51,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,7 +72,6 @@ import com.devil.phoenixproject.presentation.components.SliderWithButtons
 import com.devil.phoenixproject.presentation.components.WeightChangePerRepControl
 import com.devil.phoenixproject.presentation.manager.RestActionIdentity
 import com.devil.phoenixproject.presentation.manager.RestControlActions
-import com.devil.phoenixproject.presentation.util.LocalPlatformAccessibilitySettings
 import com.devil.phoenixproject.ui.theme.Spacing
 import com.devil.phoenixproject.ui.theme.labelAllCaps
 import com.devil.phoenixproject.ui.theme.screenBackgroundBrush
@@ -246,7 +237,6 @@ fun RestTimerCard(
     //   - rely on the parent scroll for reachability on short viewports.
     // The equipment rack card keeps its own list scroll only because it is
     // height-bounded (heightIn(max = ...)), which is legal under this parent.
-    val reduceMotion = LocalPlatformAccessibilitySettings.current.reduceMotion
 
     Box(
         modifier = modifier
@@ -254,23 +244,6 @@ fun RestTimerCard(
             .background(screenBackgroundBrush())
             .padding(horizontal = 4.dp, vertical = 12.dp),
     ) {
-        // Subtle pulsing overlay to create an immersive feel (skipped when reduceMotion is active)
-        val pulse = if (reduceMotion) {
-            1f
-        } else {
-            val infinite = rememberInfiniteTransition(label = "rest-pulse")
-            val animatedPulse by infinite.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.06f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "pulse",
-            )
-            animatedPulse
-        }
-
         // Accessibility: hidden node that announces countdown at key intervals.
         // Uses liveRegion(Polite) so TalkBack/VoiceOver reads changes without
         // interrupting other speech. Only fires when lastAnnouncedText changes.
@@ -328,52 +301,19 @@ fun RestTimerCard(
                 )
             }
 
-            // Countdown timer - large centered text with pulsing animation
-            // Issue #297, #228: Pause stops the pulse animation
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Circular background with pulse effect (static when paused)
-                Box(
-                    modifier = Modifier
-                        .size(180.dp)
-                        .scale(if (isRestPaused) 1f else pulse)
-                        .background(
-                            color = if (isRestPaused) {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                            shape = CircleShape,
-                        ),
+            // The clock only redraws with the countdown. Its baseline stays fixed on pause.
+            WorkoutMetric(
+                value = formatRestTime(restSecondsRemaining),
+                color = if (isRestPaused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+            if (isRestPaused) {
+                Text(
+                    text = stringResource(Res.string.rest_paused),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-
-                // Timer text - dimmed when paused
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = formatRestTime(restSecondsRemaining),
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isRestPaused) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                    )
-                    if (isRestPaused) {
-                        Text(
-                            text = stringResource(Res.string.rest_paused),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.secondary,
-                            letterSpacing = 2.sp,
-                        )
-                    }
-                }
             }
+            Spacer(Modifier.height(Spacing.medium))
 
             // Issue #297, #228: Timer control buttons (+30s, Pause/Resume, Reset)
             // Issue #1360: a FlowRow, not an unweighted SpaceEvenly Row. The Row gave

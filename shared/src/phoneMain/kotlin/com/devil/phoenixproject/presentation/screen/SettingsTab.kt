@@ -15,6 +15,15 @@ import com.devil.phoenixproject.presentation.components.PhoenixButton
 import com.devil.phoenixproject.presentation.components.PhoenixActionShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -252,12 +261,74 @@ private fun ThemeModeSelector(
             SettingTitle(stringResource(Res.string.settings_theme_mode))
             PhoenixMutedText(stringResource(Res.string.settings_theme_mode_description))
         }
-        ResponsiveSegmentedSelector(
-            options = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK),
-            selectedOption = themeMode,
-            onSelect = onThemeModeChange,
-            labelForOption = { modeLabels.getValue(it) },
-        )
+        if (isCompactAccessibilityLayout()) {
+            ResponsiveSegmentedSelector(
+                options = modeLabels.keys.toList(),
+                selectedOption = themeMode,
+                onSelect = onThemeModeChange,
+                labelForOption = { modeLabels.getValue(it) },
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+            ) {
+                modeLabels.forEach { (mode, label) ->
+                    val selected = mode == themeMode
+                    Column(
+                        modifier = Modifier.weight(1f)
+                            .clip(MaterialTheme.shapes.small)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onThemeModeChange(mode) },
+                            )
+                            .padding(vertical = Spacing.small),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.small),
+                    ) {
+                        AppearanceSample(mode, selected)
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Three live swatches of the same layout. System splits between the light and dark palettes. */
+@Composable
+private fun AppearanceSample(mode: ThemeMode, selected: Boolean) {
+    val accent = MaterialTheme.colorScheme.primary
+    val edge = MaterialTheme.colorScheme.outlineVariant
+    Canvas(Modifier.size(width = 56.dp, height = 68.dp)) {
+        val rim = if (selected) 2.dp.toPx() else 1.dp.toPx()
+        val radius = CornerRadius(12.dp.toPx())
+        drawRoundRect(if (selected) accent else edge, cornerRadius = radius)
+        val split = when (mode) {
+            ThemeMode.SYSTEM -> size.width / 2f
+            ThemeMode.LIGHT -> size.width
+            ThemeMode.DARK -> 0f
+        }
+        for (light in listOf(true, false)) {
+            val ink = if (light) Slate900 else OnSurfaceDark
+            val paper = if (light) SurfaceContainerLowestLight else Slate950
+            clipRect(left = if (light) 0f else split, right = if (light) split else size.width) {
+                drawRoundRect(paper, Offset(rim, rim), Size(size.width - 2 * rim, size.height - 2 * rim),
+                    CornerRadius(radius.x - rim))
+                drawRoundRect(ink, Offset(9.dp.toPx(), 12.dp.toPx()), Size(24.dp.toPx(), 4.dp.toPx()), CornerRadius(2.dp.toPx()))
+                drawRoundRect(ink.copy(alpha = .15f), Offset(9.dp.toPx(), 22.dp.toPx()),
+                    Size(size.width - 18.dp.toPx(), 19.dp.toPx()), CornerRadius(4.dp.toPx()))
+                drawRoundRect(if (light) ActionBlueLight else Primary80, Offset(9.dp.toPx(), 48.dp.toPx()),
+                    Size(size.width - 18.dp.toPx(), 9.dp.toPx()), CornerRadius(5.dp.toPx()))
+            }
+        }
     }
 }
 
@@ -333,7 +404,7 @@ private fun SettingTitle(text: String, color: Color = MaterialTheme.colorScheme.
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column {
-        PhoenixSectionTitle(title)
+        PhoenixSectionTitle(title, Modifier.semantics { heading() })
         Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.RowSpacing), content = content)
     }
 }
@@ -496,54 +567,10 @@ fun SettingsTab(
                 .widthIn(max = PhoenixScreenDefaults.MaxContentWidth)
                 .fillMaxWidth()
                 .padding(PhoenixScreenDefaults.ContentPadding),
-            verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing),
+            verticalArrangement = Arrangement.spacedBy(Spacing.large),
         ) {
-            // Header removed for global scaffold integration
-
-            ProfileRecoverySettingsSection()
-
-            // Support row (top of settings for visibility)
             val uriHandler = LocalUriHandler.current
-            PhoenixNavRow(
-                title = stringResource(Res.string.settings_like_work),
-                detail = stringResource(Res.string.settings_donate_description) + "\nko-fi.com/phoenixredux",
-                leadingIcon = Icons.Default.Favorite,
-                leadingTint = MaterialTheme.colorScheme.primary,
-                endIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                onClick = { runCatching { uriHandler.openUri("https://ko-fi.com/phoenixredux") } },
-            )
-
-            // Cloud Sync Section
-            SettingsSection(stringResource(Res.string.settings_cloud_sync)) {
-                PhoenixNavRow(
-                    title = stringResource(Res.string.settings_link_portal_account),
-                    detail = stringResource(Res.string.settings_cloud_sync_description),
-                    leadingIcon = Icons.Default.Sync,
-                    onClick = onNavigateToLinkAccount,
-                )
-
-                if (hasSyncError) {
-                    PhoenixNavRow(
-                        title = stringResource(Res.string.settings_sync_error_tap_to_dismiss),
-                        leadingIcon = Icons.Default.Warning,
-                        endIcon = null,
-                        destructive = true,
-                        // Issue #528: allow the user to dismiss a stale persistent error
-                        // (e.g. PERMANENT/AUTH or pre-fix backoff latch). The trigger
-                        // manager resets its backoff and consecutive-failure state so the
-                        // next foreground / workout-completed trigger can run clean. The
-                        // user can still retry through the Link Portal Account row.
-                        onClick = { syncTriggerManager.clearError() },
-                    )
-                }
-
-                PhoenixNavRow(
-                    title = stringResource(Res.string.settings_integrations),
-                    detail = stringResource(Res.string.settings_integrations_description),
-                    leadingIcon = Icons.Default.Extension,
-                    onClick = onNavigateToIntegrations,
-                )
-            }
+            ProfileRecoverySettingsSection()
 
             // Appearance Section
             SettingsSection(stringResource(Res.string.settings_appearance)) {
@@ -709,6 +736,38 @@ fun SettingsTab(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+
+            // Cloud Sync Section
+            SettingsSection(stringResource(Res.string.settings_cloud_sync)) {
+                PhoenixNavRow(
+                    title = stringResource(Res.string.settings_link_portal_account),
+                    detail = stringResource(Res.string.settings_cloud_sync_description),
+                    leadingIcon = Icons.Default.Sync,
+                    onClick = onNavigateToLinkAccount,
+                )
+
+                if (hasSyncError) {
+                    PhoenixNavRow(
+                        title = stringResource(Res.string.settings_sync_error_tap_to_dismiss),
+                        leadingIcon = Icons.Default.Warning,
+                        endIcon = null,
+                        destructive = true,
+                        // Issue #528: allow the user to dismiss a stale persistent error
+                        // (e.g. PERMANENT/AUTH or pre-fix backoff latch). The trigger
+                        // manager resets its backoff and consecutive-failure state so the
+                        // next foreground / workout-completed trigger can run clean. The
+                        // user can still retry through the Link Portal Account row.
+                        onClick = { syncTriggerManager.clearError() },
+                    )
+                }
+
+                PhoenixNavRow(
+                    title = stringResource(Res.string.settings_integrations),
+                    detail = stringResource(Res.string.settings_integrations_description),
+                    leadingIcon = Icons.Default.Extension,
+                    onClick = onNavigateToIntegrations,
+                )
             }
 
             // Data Management Section
@@ -890,6 +949,15 @@ fun SettingsTab(
                     PhoenixMutedText(stringResource(Res.string.settings_ble_compat_reconnect_hint))
                 }
             }
+
+            PhoenixNavRow(
+                title = stringResource(Res.string.settings_like_work),
+                detail = stringResource(Res.string.settings_donate_description) + "\nko-fi.com/phoenixredux",
+                leadingIcon = Icons.Default.Favorite,
+                leadingTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                endIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                onClick = { runCatching { uriHandler.openUri("https://ko-fi.com/phoenixredux") } },
+            )
 
             // App version and description
             Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {

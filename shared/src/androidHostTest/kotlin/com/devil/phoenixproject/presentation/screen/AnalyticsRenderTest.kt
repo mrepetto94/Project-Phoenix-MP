@@ -306,6 +306,9 @@ class AnalyticsRenderTest {
     @Test
     fun dashboardEmpty() {
         render()
+        rule.onNodeWithText("No Insights Yet").assertExists()
+        rule.onNodeWithText("Monthly Consistency").assertDoesNotExist()
+        rule.onNodeWithText("This Week").assertDoesNotExist()
         rule.saveScreen("analytics-dashboard-empty.png")
     }
 

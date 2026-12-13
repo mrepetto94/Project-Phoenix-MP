@@ -11,6 +11,12 @@
      Brand/mode terms like "Phoenix", "Just Lift", "Old School", "Pump", "TUT", "Echo", "AMRAP", "1RM" stay consistent.
 -->
 <resources>
+    <string name="p1_reported_load">An der P1 Max • %1$d kg pro Seil • %2$s</string>
+    <string name="p1_awaiting_machine">Warten auf die P1 Max…</string>
+    <string name="p1_matches_machine">Wie an der P1 Max</string>
+    <string name="p1_load_draft">Noch nicht übernommen</string>
+    <string name="p1_rest">Pause</string>
+
     <string name="app_name">Phoenix</string>
 
     <!-- ==================== Common actions ==================== -->
@@ -2404,4 +2410,10 @@ Erstelle zuerst eine Routine, um Trainingstage hinzuzufügen.</string>
     <string name="tab_insights">Tipps</string>
     <string name="tab_home">Start</string>
     <string name="tab_settings">Optionen</string>
+    <string name="home_dial_today">Heute</string>
+    <string name="home_dial_week">Trainingstage diese Woche: %1$d.</string>
+    <string name="home_free_hint">Wähle Gewicht und Modus nach dem Verbinden.</string>
+    <string name="home_routine_hint">Übungen und Sätze planen.</string>
+    <string name="home_change_routine">Training ändern</string>
+    <string name="home_last_session">Zuletzt • %1$s</string>
 </resources>

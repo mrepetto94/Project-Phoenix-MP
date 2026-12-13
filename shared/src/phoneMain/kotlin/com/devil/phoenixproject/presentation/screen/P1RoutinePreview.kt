@@ -1,6 +1,12 @@
 package com.devil.phoenixproject.presentation.screen
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -46,6 +52,7 @@ internal fun previewSetRuns(sets: List<InnodigymP1Set>): List<IntRange> = buildL
 @Composable
 internal fun P1RoutinePreview(plan: InnodigymP1Routine) {
     val runs = remember(plan) { previewSetRuns(plan.sets) }
+    var exerciseNumber = 0
     for (run in runs) {
         val set = plan.sets[run.first]
         val target = when {
@@ -66,15 +73,44 @@ internal fun P1RoutinePreview(plan: InnodigymP1Routine) {
         val rest = if (set.restSeconds > 0 && run.first < plan.sets.lastIndex) {
             stringResource(Res.string.superset_rest_short, set.restSeconds)
         } else null
-        Column(
+        // Only uninterrupted runs belong together. A superset can revisit an exercise
+        // later, and each occurrence must stay at its actual position in the plan.
+        val previous = plan.sets.getOrNull(run.first - 1)
+        val startsExercise = previous == null || previous.exerciseName != set.exerciseName ||
+            (!previous.isWarmup && set.setNumber <= previous.setNumber)
+        if (startsExercise) exerciseNumber++
+        Row(
             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
                 .padding(horizontal = Spacing.medium, vertical = Spacing.small),
-            verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
         ) {
-            if (set.isWarmup) PhoenixMutedText(stringResource(Res.string.hud_warmup_label))
-            Text(set.exerciseName, style = MaterialTheme.typography.titleSmall)
-            PhoenixMutedText(listOfNotNull(prescription, load, rest).joinToString(" • "))
-            if (load == null) PhoenixMutedText(stringResource(Res.string.p1_needs_load))
+            Box(
+                modifier = Modifier.sizeIn(minWidth = Spacing.extraLarge),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (startsExercise) {
+                    Text(
+                        text = exerciseNumber.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .10f), CircleShape)
+                            .padding(horizontal = Spacing.small, vertical = Spacing.extraSmall),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
+            ) {
+                if (startsExercise) Text(set.exerciseName, style = MaterialTheme.typography.titleMedium)
+                if (set.isWarmup) PhoenixMutedText(stringResource(Res.string.hud_warmup_label))
+                Text(
+                    text = listOfNotNull(prescription, load, rest).joinToString(" • "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (load == null) PhoenixMutedText(stringResource(Res.string.p1_needs_load))
+            }
         }
     }
 }
