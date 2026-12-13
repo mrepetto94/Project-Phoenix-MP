@@ -17,7 +17,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.BarChart
+import com.devil.phoenixproject.data.ble.InnodigymP1Routine
+import projectphoenix.shared.generated.resources.p1_free
+import projectphoenix.shared.generated.resources.routines_more_options
+import projectphoenix.shared.generated.resources.nav_choose_workout
+import projectphoenix.shared.generated.resources.routine_overview_sets_count
+import projectphoenix.shared.generated.resources.exercise_count_one
+import projectphoenix.shared.generated.resources.exercise_count_other
+import projectphoenix.shared.generated.resources.recent_sessions_state_expanded
+import projectphoenix.shared.generated.resources.recent_sessions_state_collapsed
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Bluetooth
@@ -125,7 +137,7 @@ fun HomeScreen(
     viewModel: MainViewModel,
     assessmentProfileId: String?,
     onNavigateToStrengthAssessment: (String) -> Unit,
-    onConnectP1: (() -> Unit)? = null,
+    onConnectP1: ((String?) -> Unit)? = null,
 ) {
     val routines by viewModel.routines.collectAsState()
     val workoutStreak by viewModel.workoutStreak.collectAsState()
@@ -198,13 +210,12 @@ fun HomeScreen(
             contentPadding = PhoenixScreenDefaults.ContentPadding,
             verticalArrangement = Arrangement.spacedBy(Spacing.large),
         ) {
-            item(key = "weekly-compliance") {
-                WeeklyComplianceStrip(history = recentSessions, workoutStreak = workoutStreak)
-            }
-
             item(key = "launch-pad") {
                 HomeLaunchPad(
                     onConnectP1 = onConnectP1,
+                    choices = remember(routines, activeProfile?.id) {
+                        routines.filter { it.profileId == activeProfile?.id && it.exercises.isNotEmpty() }
+                    },
                     activeCycle = activeCycle?.takeIf { it.profileId == profileId },
                     currentDayNumber = currentCycleDayNumber,
                     currentDayName = currentCycleDay?.name,
@@ -220,7 +231,11 @@ fun HomeScreen(
                 )
             }
 
-            item(key = "recent-activity") {
+            item(key = "weekly-compliance") {
+                WeeklyComplianceStrip(history = recentSessions, workoutStreak = workoutStreak)
+            }
+
+            if (recentActivityHistory.isNotEmpty()) item(key = "recent-activity") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     PhoenixSectionTitle(stringResource(Res.string.home_recent_activity))
                     HomeRecentActivityContent(
@@ -269,8 +284,13 @@ internal fun HomeLaunchPad(
     onSingleExercise: () -> Unit,
     onRoutines: () -> Unit,
     onCycles: () -> Unit,
-    onConnectP1: (() -> Unit)? = null,
+    onConnectP1: ((String?) -> Unit)? = null,
+    choices: List<Routine> = emptyList(),
 ) {
+    var pickedId by remember(choices.map { it.id }) { mutableStateOf<String?>(null) }
+    val picked = choices.firstOrNull { it.id == pickedId }
+    var choosing by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     val canStartCycle = runnableCycleStart != null
     val connect = onConnectP1.takeUnless { canStartCycle }
     val launchDescription = stringResource(
@@ -293,6 +313,33 @@ internal fun HomeLaunchPad(
             )
         }
 
+        if (connect != null && choices.isNotEmpty()) {
+            val title = picked?.name ?: stringResource(Res.string.p1_free)
+            val detail = if (picked == null) stringResource(Res.string.nav_choose_workout) else {
+                val count = picked.exercises.size
+                val exercises = if (count == 1) stringResource(Res.string.exercise_count_one)
+                    else stringResource(Res.string.exercise_count_other, count)
+                val sets = remember(picked) { InnodigymP1Routine.from(picked).sets.size }
+                exercises + " · " + stringResource(Res.string.routine_overview_sets_count, sets)
+            }
+            PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+                HomeDisclosure(title, detail, choosing) { choosing = !choosing }
+                if (choosing) {
+                    for (choice in listOf(null) + choices) {
+                        HomeSeparator()
+                        PhoenixNavRow(
+                            title = choice?.name ?: stringResource(Res.string.p1_free),
+                            endIcon = if (choice?.id == pickedId) Icons.Default.Check else null,
+                            onClick = {
+                                pickedId = choice?.id
+                                choosing = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         PhoenixButton(
             label = if (connect != null) launchDescription else stringResource(
                 if (canStartCycle) Res.string.start_workout else Res.string.just_lift,
@@ -300,7 +347,7 @@ internal fun HomeLaunchPad(
             onClick = {
                 when {
                     runnableCycleStart != null -> onStartCycleWorkout(runnableCycleStart)
-                    connect != null -> connect()
+                    connect != null -> connect(picked?.id)
                     else -> onJustLift()
                 }
             },
@@ -322,6 +369,9 @@ internal fun HomeLaunchPad(
             cyclesContentDescription = stringResource(Res.string.home_cd_open_cycles),
         )
         PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+            val routinesAction = actions[1]
+            HomeShortcutRow(routinesAction.label, routinesAction.contentDescription, routinesAction.icon, routinesAction.onClick)
+            HomeSeparator()
             if (canStartCycle || connect != null) {
                 HomeShortcutRow(
                     label = stringResource(Res.string.just_lift),
@@ -331,13 +381,31 @@ internal fun HomeLaunchPad(
                 )
                 HomeSeparator()
             }
-            actions.forEach { action ->
-                HomeShortcutRow(action.label, action.contentDescription, action.icon, action.onClick, action.enabled)
+            HomeDisclosure(stringResource(Res.string.routines_more_options), null, more) { more = !more }
+            if (more) {
+                for (action in listOf(actions.first(), actions.last())) {
+                    HomeSeparator()
+                    HomeShortcutRow(action.label, action.contentDescription, action.icon, action.onClick, action.enabled)
+                }
                 HomeSeparator()
+                HomeAssessmentShortcut(assessmentProfileId, onNavigateToStrengthAssessment)
             }
-            HomeAssessmentShortcut(assessmentProfileId, onNavigateToStrengthAssessment)
         }
     }
+}
+
+@Composable
+private fun HomeDisclosure(title: String, detail: String?, expanded: Boolean, toggle: () -> Unit) {
+    val state = stringResource(
+        if (expanded) Res.string.recent_sessions_state_expanded else Res.string.recent_sessions_state_collapsed,
+    )
+    PhoenixNavRow(
+        title = title,
+        detail = detail,
+        modifier = Modifier.semantics { stateDescription = state },
+        endIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+        onClick = toggle,
+    )
 }
 
 @Composable

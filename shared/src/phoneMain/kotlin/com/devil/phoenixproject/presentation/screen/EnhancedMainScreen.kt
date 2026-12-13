@@ -402,6 +402,9 @@ fun EnhancedMainScreen(
     val canChooseTrainer = (connectionState is ConnectionState.Disconnected || connectionState is ConnectionState.Error) &&
         workoutState is WorkoutState.Idle && !machineSafetyRecoveryInProgress && !connectionLostDuringWorkout &&
         machineSafetyUiState !is MachineSafetyUiState.Visible && !switchingInFlight && readyProfileId != null
+    var requestedRoutine by remember(currentRoute, readyProfileId, canChooseTrainer) {
+        mutableStateOf<com.devil.phoenixproject.domain.model.Routine?>(null)
+    }
     var trainerDialog by remember(currentRoute, readyProfileId, canChooseTrainer) {
         mutableStateOf<TrainerDialog?>(null)
     }
@@ -621,7 +624,8 @@ fun EnhancedMainScreen(
                                 // Connection status icon with text label
                                 ConnectionStatusIndicator(
                                     connectionState = connectionState,
-                                    compact = useCompactTopBar || screenActions != null || showBackButton,
+                                    compact = useCompactTopBar || screenActions != null || showBackButton ||
+                                        (currentRoute == NavigationRoutes.Home.route && canChooseTrainer),
                                     onToggleConnection = {
                                         when {
                                             machineSafetyRecoveryInProgress -> Unit
@@ -718,7 +722,14 @@ fun EnhancedMainScreen(
                     // Use proper padding to account for TopAppBar and system bars
                     NavGraph(
                         onConnectP1 = if (canChooseTrainer && currentRoute == NavigationRoutes.Home.route) {
-                            { trainerDialog = TrainerDialog.P1_MAX }
+                            connect@{ routineId ->
+                                requestedRoutine = routineId?.let { id ->
+                                    viewModel.routines.value.firstOrNull {
+                                        it.id == id && it.profileId == readyProfileId && it.exercises.isNotEmpty()
+                                    } ?: return@connect
+                                }
+                                trainerDialog = TrainerDialog.P1_MAX
+                            }
                         } else null,
                         navController = navController,
                         viewModel = viewModel,
@@ -737,7 +748,10 @@ fun EnhancedMainScreen(
 
             when (trainerDialog) {
                 TrainerDialog.CHOOSE -> TrainerChoiceDialog(
-                    onP1Max = { trainerDialog = TrainerDialog.P1_MAX },
+                    onP1Max = {
+                        requestedRoutine = null
+                        trainerDialog = TrainerDialog.P1_MAX
+                    },
                     onOtherTrainer = {
                         trainerDialog = null
                         viewModel.ensureConnection(onConnected = {})
@@ -746,6 +760,8 @@ fun EnhancedMainScreen(
                 )
                 TrainerDialog.P1_MAX -> InnodigymP1WorkoutDialog(
                     viewModel = viewModel,
+                    initialRoutine = requestedRoutine,
+                    useLoadedRoutine = false,
                     onDismiss = { trainerDialog = null },
                 )
                 null -> Unit

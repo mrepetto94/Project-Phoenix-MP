@@ -131,7 +131,7 @@ fun NavGraph(
     onOpenProfileSwitcher: () -> Unit,
     onProfileRecoveryRequired: (ProfileContextRecoveryException) -> Unit,
     modifier: Modifier = Modifier,
-    onConnectP1: (() -> Unit)? = null,
+    onConnectP1: ((String?) -> Unit)? = null,
 ) {
     NavHost(
         navController = navController,

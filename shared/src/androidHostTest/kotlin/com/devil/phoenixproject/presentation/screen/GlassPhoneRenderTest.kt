@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.devil.phoenixproject.data.ble.*
 import com.devil.phoenixproject.domain.model.ConnectionState
+import com.devil.phoenixproject.domain.model.Exercise
+import com.devil.phoenixproject.domain.model.Routine
+import com.devil.phoenixproject.domain.model.RoutineExercise
 import com.devil.phoenixproject.presentation.components.*
 import com.devil.phoenixproject.presentation.util.LocalPlatformAccessibilitySettings
 import com.devil.phoenixproject.presentation.util.PlatformAccessibilitySettings
@@ -37,6 +40,39 @@ import kotlin.test.assertEquals
 class GlassPhoneRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun choosingRoutineIsOfflineUntilExplicitConnect() {
+        val selections = mutableListOf<String?>()
+        val routine = Routine(
+            "sample", "Upper A", createdAt = 0,
+            exercises = listOf(
+                RoutineExercise(
+                    id = "row",
+                    exercise = Exercise("Row", "Back", equipment = "HANDLES"),
+                    orderIndex = 0,
+                    weightPerCableKg = 6f,
+                    setReps = listOf(10, 8),
+                ),
+            ),
+        )
+        rule.setScreen(ThemeMode.DARK) {
+            PhoenixScreenBackground {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding)) {
+                    HomeLaunchPad(null, 1, null, null, null, {}, {}, "profile", {}, {}, {}, {},
+                        onConnectP1 = { selections.add(it) }, choices = listOf(routine))
+                }
+            }
+        }
+        rule.onNodeWithText("Allenamento libero").performClick()
+        rule.onNodeWithText("Upper A").performClick()
+        rule.onNodeWithText("2 serie", substring = true).assertIsDisplayed()
+        rule.saveScreen("glass-routine.png")
+        assertEquals(0, selections.size)
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        assertEquals(listOf<String?>("sample"), selections)
+        rule.onNodeWithText("Altre opzioni").performClick()
+        rule.onNodeWithText("Cicli").assertIsDisplayed()
+    }
+
     @Test fun lightHome() = home(ThemeMode.LIGHT, "glass-light")
     @Test fun darkHome() = home(ThemeMode.DARK, "glass-dark")
     @Test @Config(qualifiers = "de-w360dp-h640dp-xhdpi")
@@ -58,15 +94,11 @@ class GlassPhoneRenderTest {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(Res.string.external_workouts), Modifier.weight(1f),
                                     style = MaterialTheme.typography.headlineSmall)
-                                ConnectionStatusIndicator(ConnectionState.Disconnected, scale > 1f) {}
+                                ConnectionStatusIndicator(ConnectionState.Disconnected, true) {}
                             }
-                            WeeklyComplianceStrip(emptyList(), null)
                             HomeLaunchPad(null, 1, null, null, null, {}, { launches++ }, "profile", {}, {}, {}, {},
                                 onConnectP1 = { connections++ })
-                            Column {
-                                PhoenixSectionTitle(stringResource(Res.string.home_recent_activity))
-                                PhoenixMutedText(stringResource(Res.string.home_no_recent_workouts))
-                            }
+                            WeeklyComplianceStrip(emptyList(), null)
                         }
                         val profile = stringResource(Res.string.cd_profile)
                         PhoenixBottomNavigationBar("home", true, false, stringResource(Res.string.tab_stats),
@@ -98,7 +130,15 @@ class GlassPhoneRenderTest {
             }
         }
         rule.saveScreen("glass-p1.png")
+        rule.onNodeWithText("Standard").assertIsDisplayed()
+        rule.onNodeWithText("Eccentrica").assertDoesNotExist()
+        rule.onNodeWithText("Modalità").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Eccentrica").assertIsDisplayed()
+        rule.saveScreen("glass-p1-expanded.png")
+        assertEquals(0, sent.size)
         rule.onNodeWithText("Eccentrica").performClick()
+        rule.onNodeWithText("Eccentrica").assertIsDisplayed()
+        rule.onNodeWithText("Standard").assertDoesNotExist()
         rule.onNodeWithText("10").assertIsDisplayed()
         assertEquals(0, sent.size)
     }
