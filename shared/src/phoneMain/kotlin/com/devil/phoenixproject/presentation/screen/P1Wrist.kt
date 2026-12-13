@@ -134,6 +134,13 @@ internal class P1Wrist(
     }
     private val fresh get() = sampleTime?.elapsedNow()?.inWholeMilliseconds?.let { it in 0..1300 } == true
 
+    // Only navigation can be requested before an acknowledged physical stop.
+    // Re-evaluate on receipt: the athlete or the machine may have moved.
+    private val canEnable get() = !enabled && commands == null && day.changeable &&
+        !day.menu && !day.manual && !day.guestTurn && day.guestName.isEmpty() &&
+        !day.owner.finished && day.owner.next?.bodyweight != true && day.failure == null &&
+        day.owner.remaining(now()) == 0 && nativeConnected
+
     private val mayControl: Boolean get() {
         val m = machine ?: return false
         val data = day.load ?: return false
@@ -160,7 +167,8 @@ internal class P1Wrist(
     private fun refresh() {
         val shape = listOf(day.owner.log.id, day.owner.index, day.owner.until, day.guestTurn,
             day.guestName, day.menu, day.manual, phase(), day.load, day.review, day.review?.count,
-            day.review?.kg, day.review?.settling, day.review?.queued, day.active?.serial, mayControl, canReview)
+            day.review?.kg, day.review?.settling, day.review?.queued, day.active?.serial,
+            canEnable, preflight, mayControl, canReview)
         if (lastShape != shape || prepared?.elapsedNow()?.inWholeMilliseconds?.let { it !in 0..7999 } == true) {
             invalidate()
             lastShape = shape
@@ -189,6 +197,7 @@ internal class P1Wrist(
             "kg" to (load?.toString() ?: ""), "min" to "2", "max" to "10",
             "reps" to ((day.review?.reps ?: day.active?.reps)?.toString() ?: ""),
             "restEnd" to (if (phase == "rest") day.owner.until else 0L).toString(),
+            "canEnable" to bit(canEnable), "preflight" to bit(preflight),
             "armed" to bit(enabled && armed), "canLoad" to bit(mayControl), "canStart" to bit(canStart),
             "canConfirm" to bit(canStart && prepared != null), "canStop" to bit(stopAvailable),
             "canSave" to bit(canReview), "hint" to hint,
@@ -213,6 +222,12 @@ internal class P1Wrist(
         refresh()
         if (message["token"] != token || day.menu || day.uncertain) return false
         when (action) {
+            "enable" -> {
+                // Four authenticated fields plus the origin stamped by the phone.
+                if (!native || message.size != 5 || !canEnable || phase() != "idle") return false
+                enable()
+                if (!preflight) return false
+            }
             "skip" -> {
                 if (phase() != "rest") return false
                 day.owner.until = 0

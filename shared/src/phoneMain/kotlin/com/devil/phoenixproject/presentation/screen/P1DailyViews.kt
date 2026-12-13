@@ -33,6 +33,31 @@ private fun Caption(text: String, warning: Boolean = false) {
         color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+internal enum class P1WatchGuide { PhoneCheck, OpenWatch, Native, LiveActivity }
+
+// Installation alone does not establish a live Watch session or verify Stop.
+internal fun watchGuide(armed: Boolean, status: Map<String, String>): P1WatchGuide = when {
+    status["installed"] != "1" -> P1WatchGuide.LiveActivity
+    !armed -> P1WatchGuide.PhoneCheck
+    status["paired"] != "1" || status["reachable"] != "1" -> P1WatchGuide.OpenWatch
+    else -> P1WatchGuide.Native
+}
+
+private val P1WatchGuide.title get() = when (this) {
+    P1WatchGuide.PhoneCheck -> Res.string.p1_check_title
+    P1WatchGuide.Native -> Res.string.p1_watch_armed
+    else -> Res.string.p1_verified
+}
+
+private val P1Wrist.guide get() = watchGuide(armed, status)
+
+private val P1WatchGuide.hint get() = when (this) {
+    P1WatchGuide.PhoneCheck -> Res.string.p1_watch_phone_check
+    P1WatchGuide.OpenWatch -> Res.string.p1_watch_open
+    P1WatchGuide.Native -> Res.string.p1_watch_native
+    P1WatchGuide.LiveActivity -> Res.string.p1_watch_live
+}
+
 @Composable
 private fun Title(text: String) {
     Text(text, Modifier.fillMaxWidth().semantics { heading() }, textAlign = TextAlign.Center,
@@ -171,9 +196,10 @@ internal fun P1DailyPanel(
                         if (data == null || next?.kg != null && next.kg != data.kg)
                             Caption(stringResource(Res.string.p1_day_mismatch), true)
                         if (wrist?.armed == true) {
-                            Caption(stringResource(Res.string.p1_watch_armed))
+                            Caption(stringResource(wrist.guide.title))
                             if (data?.mode != com.devil.phoenixproject.data.ble.InnodigymP1Mode.Standard ||
                                 data.kg !in 2..10) Caption(stringResource(Res.string.p1_watch_intro))
+                            else Caption(stringResource(wrist.guide.hint))
                         } else {
                             Caption(stringResource(Res.string.p1_day_device))
                             if (wrist != null && state.guestName.isEmpty() && left == 0) {
@@ -261,7 +287,7 @@ private fun DailyCheck(state: P1DailyState, check: P1Check, onSave: (String) -> 
             }
         }
         Action(stringResource(Res.string.p1_day_no_rir), check.ready) { check.choose("")?.let(onSave) }
-        TextButton({ state.review = null }, Modifier.fillMaxWidth()) {
+        TextButton({ state.review = null }, Modifier.fillMaxWidth(), enabled = !check.settling) {
             Text(stringResource(Res.string.p1_day_discard))
         }
     }
@@ -281,9 +307,8 @@ internal fun P1DailyOptions(
         return
     }
     if (wrist.enabled) {
-        Title(stringResource(Res.string.p1_watch_armed))
-        Caption(stringResource(if (wrist.status["installed"] == "1")
-            Res.string.p1_watch_native else Res.string.p1_watch_live))
+        Title(stringResource(wrist.guide.title))
+        Caption(stringResource(wrist.guide.hint))
         Action(stringResource(Res.string.p1_watch_disable), !wrist.inFlight, click = onControl)
         return
     }
@@ -376,10 +401,14 @@ internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
                 Caption(stringResource(Res.string.p1_day_status))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            wrist.trialActive -> P1ActiveSet(machine, workout.count, remaining.takeIf { timer != null })
+            wrist.trialActive -> {
+                if (machine.mayBeRunning && machine.runningConfirmed && !machine.stopping && remaining > 0) {
+                    Caption(stringResource(Res.string.p1_watch_stop_here))
+                }
+                P1ActiveSet(machine, workout.count, remaining.takeIf { timer != null })
+            }
             else -> {
-                Caption(stringResource(if (wrist.status["installed"] == "1")
-                    Res.string.p1_watch_native else Res.string.p1_watch_live))
+                Caption(stringResource(wrist.guide.hint))
                 P1StopCheck(workout, cancel, wrist::trial)
             }
         }

@@ -219,6 +219,36 @@ class P1WristFlowTest {
         }
     }
 
+    @Test fun nativeWatchSetsBothBeltSquatLoadsAndStartsOnlyOnExplicitConfirmation() = runTest {
+        val plan = P1Day("2026-12-13", "squat", "Squat", listOf(180, 0).map {
+            P1Prescription("Belt squat", reps = 10, kg = null, rest = it, rir = "2")
+        })
+        val f = Flow(this, plan)
+        f.phoneTrial()
+        for (kg in listOf(6, 8)) {
+            assertTrue(f.tap("load", "kg" to kg.toString()))
+            assertFalse(f.tap("start", "kg" to kg.toString()))
+            f.advance(1_500)
+            assertEquals(kg.toString(), f.state()["kg"])
+            assertEquals("1", f.state()["canStart"])
+            assertTrue(f.tap("start", "kg" to kg.toString()))
+            f.advance(1_500)
+            assertTrue(f.wrist.machine?.runningConfirmed == true)
+            f.tenRepsAndStop("2")
+            if (kg == 6) {
+                assertEquals("rest", f.state()["phase"])
+                assertFalse(f.tap("start", "kg" to "6"))
+                f.advance(180_000)
+            }
+        }
+        assertEquals("done", f.state()["phase"])
+        assertEquals(listOf(6, 8), f.day.owner.log.sets.map { it.kg })
+        assertEquals(listOf(10, 10), f.day.owner.log.sets.map { it.reps })
+        assertEquals(listOf("start 2", "stop", "load 6", "start 6", "stop",
+            "load 8", "start 8", "stop"), f.radio.writes)
+        f.finish()
+    }
+
     @Test fun liveActivityUsesPanelWeightAndDoesNotInventRirForBeltSquats() = runTest {
         val plan = P1Day("2026-12-13", "squat", "Lower", listOf(180, 0).map { rest ->
             P1Prescription("Belt squat", reps = 10, kg = null, rest = rest, rir = "2")

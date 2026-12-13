@@ -131,6 +131,10 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         guard UIApplication.shared.applicationState == .active, fresh(updated), fresh(pulse.issued),
               fields["token"] == pulse.token, pulse.token == snapshot["token"] else { return false }
         switch action {
+        case "enable":
+            // A navigation request only. Never translate it to a trainer command.
+            return phase == "idle" && fields.count == 4 && snapshot["canEnable"] == "1" &&
+                snapshot["preflight"] == "0" && snapshot["armed"] == "0"
         case "load", "start":
             guard snapshot["armed"] == "1", fields.count == 5,
                   let raw = fields["kg"], let kg = Int(raw), String(kg) == raw,

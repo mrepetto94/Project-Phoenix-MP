@@ -79,6 +79,48 @@ class P1WristTest {
         return commands
     }
 
+    @Test fun nativeEnableOpensOnlyTheLocalStopCheckAndNeverTogglesItOff() {
+        val before = state()
+        assertEquals("1", before["canEnable"])
+        assertEquals("0", before["preflight"])
+        assertFalse(send("enable", origin = "live"))
+        assertFalse(send("enable", "kg" to "8"))
+        assertTrue(send("enable"))
+        assertNotEquals(before["token"], state()["token"])
+        assertTrue(wrist.preflight)
+        assertEquals("1", state()["preflight"])
+        assertEquals("0", state()["canEnable"])
+        assertFalse(send("enable"))
+        val commands = wrist.begin()
+        report()
+        assertFalse(wrist.probe.physicalReady)
+        assertFalse(send("load", "kg" to "8"))
+        assertFalse(send("start", "kg" to "2"))
+        assertFalse(wrist.armed)
+        assertTrue(commands.tryReceive().isFailure)
+    }
+
+    @Test fun watchCannotEnterControlDuringRestHandoffOrOnAnOldConnection() {
+        val token = state().getValue("token")
+        day.owner.until = now + 30_000
+        assertEquals("0", state()["canEnable"])
+        assertFalse(send("enable"))
+        day.owner.until = 0
+        assertFalse(send("enable", token = token))
+        day.guestName = "Guest"
+        assertFalse(send("enable"))
+        day.guestName = ""
+        wrist.status = connected + ("reachable" to "0")
+        assertFalse(send("enable"))
+        wrist.status = connected
+        day.manual = true
+        assertFalse(send("enable"))
+        day.manual = false
+        day.disconnected()
+        assertFalse(send("enable"))
+        assertFalse(wrist.enabled)
+    }
+
     @Test fun watchCannotStartOrBypassThePhonePreflight() {
         wrist.enable()
         val commands = wrist.begin()

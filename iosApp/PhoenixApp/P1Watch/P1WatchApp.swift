@@ -27,15 +27,30 @@ private struct P1Wrist: View {
                 .disabled(link.pending == "stop")
             }
             if !snapshot.online {
-                Image(systemName: "iphone.slash").font(.title2)
-                Text("iPhone non collegato").font(.headline)
-                Text("Apri P1 Max su iPhone.").font(.footnote)
                 if link.checkStop {
                     Text("Usa l’arresto fisico sulla P1 Max.").foregroundStyle(.orange).bold()
                 }
+                if snapshot["phase"] == "offline" {
+                    Image(systemName: "iphone").font(.title2)
+                    Text("Apri Phoenix").font(.headline)
+                } else {
+                    Image(systemName: "iphone.slash").font(.title2)
+                    Text("iPhone non collegato").font(.headline)
+                }
+                Text("Lascia aperto l’allenamento in Phoenix sull’iPhone.").font(.footnote)
             } else if snapshot.phase == "warning" {
                 Text("Verifica la P1 Max").font(.headline)
                 Text("Usa l’arresto fisico.").foregroundStyle(.orange).bold()
+            } else if snapshot["preflight"] == "1" {
+                if link.rejected || link.pending == "stop" || (snapshot.phase == "active" && !link.canStop) {
+                    Text("Se continua, usa l’arresto fisico.").font(.footnote).foregroundStyle(.orange)
+                } else {
+                    Text("Verifica su iPhone").font(.headline)
+                    if !link.canStop {
+                        Text("Segui i passaggi in Phoenix.").font(.footnote)
+                    }
+                    Text("Quando leggi «Resistenza attiva», premi Stop sull’iPhone.").font(.footnote)
+                }
             } else if link.canStop || snapshot.phase == "active" || snapshot.phase == "busy" {
                 if snapshot.phase == "active" {
                     Text(verbatim: snapshot["reps"].isEmpty ? "–" : snapshot["reps"])
@@ -111,27 +126,38 @@ private struct Preparation: View {
             if !snapshot["target"].isEmpty {
                 Text(verbatim: snapshot["target"]).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            if let bounds = snapshot.limits {
+            if snapshot.allows("enable") {
+                Button("Abilita comandi") {
+                    link.perform("enable", token: snapshot.token)
+                }
+                .buttonStyle(.borderedProminent).tint(.mint)
+                .disabled(link.pending != nil)
+                Text("Apre Verifica Stop sull’iPhone.").font(.footnote)
+            } else if let bounds = snapshot.limits {
                 let value = choice.map { Int($0.rounded()) } ?? snapshot.kg ?? bounds.lowerBound
                 let change = snapshot.kg != value
                 let editable = snapshot.allows("load") && link.pending == nil
                 let canStart = !change && snapshot.allows("start") && link.pending == nil && bounds.contains(value)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(verbatim: snapshot.kg == nil && !editable ? "–" : String(value))
                         .font(.largeTitle.bold()).monospacedDigit()
                         .foregroundStyle(change ? Color.mint : .primary)
                     Text("kg/cavo").font(.footnote)
                 }
+                .frame(maxWidth: .infinity, minHeight: 46)
                 .focusable(editable)
                 .focused($focus)
                 .digitalCrownRotation(
-                    Binding(get: { Double(value) }, set: { if editable { choice = $0 } }),
+                    Binding(get: { choice ?? Double(snapshot.kg ?? bounds.lowerBound) },
+                            set: { if editable && !confirm && !pressing { choice = $0 } }),
                     from: Double(bounds.lowerBound), through: Double(bounds.upperBound), by: 1,
-                    sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true
+                    sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
                 )
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Chilogrammi per cavo")
                 .accessibilityValue(String(value))
                 .onChange(of: editable, initial: true) { _, enabled in focus = enabled }
+                .onChange(of: confirm) { _, showing in if !showing && editable { focus = true } }
                 if link.pending != nil {
                     ProgressView()
                 } else if change && editable {
@@ -156,6 +182,8 @@ private struct Preparation: View {
                                 link.perform("start", token: snapshot.token, kg: value)
                             }
                         }
+                } else if editable && !snapshot.allows("start") {
+                    Text("Imposta il peso della scheda.").font(.footnote)
                 } else {
                     Text(verbatim: snapshot["hint"].isEmpty ? "Controlla l’iPhone" : snapshot["hint"])
                         .font(.footnote).lineLimit(2)

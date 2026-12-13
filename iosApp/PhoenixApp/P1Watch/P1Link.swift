@@ -23,8 +23,12 @@ struct P1Snapshot {
         guard online else { return false }
         switch action {
         case "stop": return self["canStop"] == "1"
-        case "start": return phase == "idle" && self["canStart"] == "1"
-        case "load": return (phase == "idle" || phase == "rest") && self["canLoad"] == "1"
+        case "enable":
+            return phase == "idle" && self["canEnable"] == "1" && self["armed"] == "0" && self["preflight"] != "1"
+        case "start", "load":
+            guard self["armed"] == "1", self["preflight"] != "1" else { return false }
+            if action == "start" { return phase == "idle" && self["canStart"] == "1" }
+            return (phase == "idle" || phase == "rest") && self["canLoad"] == "1"
         case "save": return phase == "review" && self["canSave"] == "1"
         case "skip": return phase == "rest"
         default: return false
@@ -132,7 +136,13 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
         guard visible, request == id else { return }
         guard let reply, sent.duration(to: .now) < .seconds(2) else { disconnect(); return }
         let snapshot = P1Snapshot(reply)
-        guard snapshot.online else { disconnect(); return }
+        guard snapshot.online else {
+            disconnect()
+            // A response confirms the phone was reached, even if the workout
+            // screen is suspended. Discard every permission and cached metric.
+            if reply["phase"] == "offline" { state = P1Snapshot(["phase": "offline"]) }
+            return
+        }
         if pending != nil { rejected = snapshot["accepted"] != "1" }
         else if state.token != snapshot.token { rejected = false }
         if pending == "start" && !rejected { startingRevision = state.token }
