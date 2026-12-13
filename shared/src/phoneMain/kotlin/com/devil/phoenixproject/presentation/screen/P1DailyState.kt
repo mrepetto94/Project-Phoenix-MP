@@ -16,9 +16,9 @@ internal class P1Turn(
                 item.prescribedKg?.let { kg -> kg.toInt().takeIf { n -> n.toFloat() == kg } },
                 item.restSeconds, bodyweight = item.isBodyweight, warmup = item.isWarmup)
         })
-    } ?: plan
+    } ?: plan?.takeIf { it.date == today }
     var log by mutableStateOf(previous?.takeIf {
-        !it.complete && it.date == today && it.planId == day?.id
+        !it.complete && it.date == today && (day?.matches(it) ?: (it.planId == null))
     } ?: P1DayLog(today, day?.name ?: free, day?.id))
         private set
     val index get() = log.sets.size
@@ -30,10 +30,16 @@ internal class P1Turn(
     } ?: 0L)
     fun remaining(now: Long) = ((until - now + 999L) / 1000L).coerceIn(0, 3600).toInt()
 
-    fun append(result: P1RecordedSet) {
+    fun projected(result: P1RecordedSet): P1DayLog {
         check(!finished && log.sets.none { it.id == result.id })
+        val sets = log.sets + result
+        return log.copy(sets = sets, complete = day != null && sets.size == day.sets.size)
+    }
+
+    fun append(result: P1RecordedSet) {
+        val saved = projected(result)
         until = result.endedAtMs + (next?.rest ?: defaultRest) * 1000L
-        log = log.copy(sets = log.sets + result)
+        log = saved
     }
 }
 

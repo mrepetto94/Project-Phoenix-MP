@@ -146,6 +146,11 @@
     <string name="progress_more_charts">Altri grafici</string>
     <string name="p1_choose_trainer">Scegli la macchina</string>
     <string name="p1_other_trainer">Altra macchina</string>
+    <string name="p1_day_manual_load">Imposta il peso sulla P1 Max</string>
+    <string name="p1_day_saving">Salvataggio…</string>
+    <string name="p1_day_rir_save">Tocca un numero per salvare</string>
+    <string name="p1_day_guest_sets">Serie ospite · %1$d</string>
+    <string name="p1_day_machine">Sulla P1 Max</string>
     <string name="p1_day_guest">Ospite</string>
     <string name="p1_day_me">Io</string>
     <string name="p1_day_turn">Passa a %1$s</string>

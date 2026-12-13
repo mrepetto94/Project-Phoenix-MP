@@ -51,6 +51,39 @@ import kotlin.test.assertEquals
 class GlassPhoneRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun dailyCoachShowsTheNextSetOfflineAndDoesNotStartOrOverrideAnExplicitChoice() {
+        val target = P1Prescription("Belt squat", reps = 10, rest = 180, rir = "2")
+        val day = P1Day("2026-12-13", "squat", "Squat · 2 × 10", listOf(target, target))
+        val plan = mutableStateOf(P1HomePlan(day, 0))
+        val routine = Routine("saved", "Upper B", createdAt = 0, exercises = listOf(
+            RoutineExercise(id = "row", exercise = Exercise("Row", "Back", equipment = "HANDLES"),
+                orderIndex = 0, weightPerCableKg = 6f, setReps = listOf(10, 8)),
+        ))
+        val connections = mutableListOf<String?>()
+        rule.setScreen(ThemeMode.DARK) {
+            PhoenixScreenBackground {
+                HomeLaunchPad(null, 1, null, null, null, {}, {}, "profile", {}, {}, {}, {},
+                    onConnectP1 = { connections.add(it) }, choices = listOf(routine), daily = plan.value)
+            }
+        }
+        rule.onNodeWithText(day.name).assertIsDisplayed()
+        rule.onNodeWithText("Belt squat", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Serie 1 di 2", substring = true).assertIsDisplayed()
+        rule.saveScreen("glass-coach-today.png")
+        rule.runOnIdle { plan.value = P1HomePlan(day, 1) }
+        rule.onNodeWithText("Serie 2 di 2", substring = true).assertIsDisplayed()
+        rule.saveScreen("glass-coach-resume.png")
+        assertEquals(0, connections.size)
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        assertEquals(listOf<String?>(null), connections)
+        rule.onNodeWithText(day.name).performClick()
+        rule.onNodeWithText("Connetti P1 Max").assertIsNotEnabled()
+        rule.onNodeWithText(routine.name).performClick()
+        rule.runOnIdle { plan.value = P1HomePlan(day, 0) }
+        rule.onNodeWithText("Connetti P1 Max").performClick()
+        assertEquals(listOf<String?>(null, "saved"), connections)
+    }
+
     @Test fun trainingDialScopesDatesAndRecencyToLocalProfile() {
         fun session(time: String, routine: String, profile: String = "me") = WorkoutSession(
             id = time, timestamp = Instant.parse(time).toEpochMilliseconds(),

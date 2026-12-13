@@ -41,6 +41,7 @@ struct P1Snapshot {
             }
             return (phase == "idle" || phase == "rest") && self["canLoad"] == "1"
         case "save": return phase == "review" && self["canSave"] == "1"
+        case "retrySave": return phase == "retrySave"
         case "skip": return phase == "rest"
         default: return false
         }
@@ -55,6 +56,19 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var pending: String?
     @Published private(set) var rejected = false
     @Published private(set) var checkStop = false
+    // Local observation only. A changed weight must pass through a busy
+    // receipt and then a separate, measured idle snapshot on this same set.
+    private var loadReadback: (kg: Int, origin: P1Snapshot, issued: ContinuousClock.Instant)?
+    var requestedKg: Int? { loadReadback?.kg }
+    // Presentation only. A receipt must not imply release or a saved set.
+    private(set) var awaitingRelease = false
+    private(set) var saving = false
+    var pollMilliseconds: Int {
+        if pending != nil || requestedKg != nil ||
+            (state["preflight"] == "1" && canStop && !state.checkRunning) { return 250 }
+        if canStop || state.phase == "review" && !state.allows("save") { return 500 }
+        return 1000
+    }
     // A positive reply means the phone accepted the gesture. Only a later
     // revision can acknowledge the machine transition.
     private var startingRevision: String?
@@ -84,6 +98,9 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
     private func disconnect() {
         checkStop = checkStop || canStop || state.phase == "active"
         startingRevision = nil
+        loadReadback = nil
+        awaitingRelease = false
+        saving = false
         request = nil
         pending = nil
         state = P1Snapshot()
@@ -98,6 +115,10 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
         }
         if request != nil && sent.duration(to: .now) >= .seconds(2) { disconnect() }
         if request == nil { send("sync", via: session) }
+        if pending != "skip" { signalRestIfDue() }
+    }
+
+    private func signalRestIfDue() {
         if let end = restToSignal, end == state.rest, end != lastSignal, state.deadline <= .now {
             lastSignal = end
             restToSignal = nil
@@ -107,6 +128,7 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
 
     func perform(_ action: String, token: String, kg: Int? = nil, reps: Int? = nil, rir: String = "") {
         guard visible, token == state.token, action == "stop" ? canStop : state.allows(action) && !canStop,
+              action == "stop" || loadReadback == nil,
               pending == nil || (action == "stop" && pending != "stop") else { return }
         guard let session, session.activationState == .activated, session.isReachable,
               action == "stop" || received.duration(to: .now) < .seconds(3) else {
@@ -118,12 +140,23 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
             guard let kg, state.limits?.contains(kg) == true,
                   action != "start" || kg == state.kg else { return }
             extra["kg"] = String(kg)
+            if action == "load", let previous = state.kg, previous != kg {
+                loadReadback = (kg, state, .now)
+            }
         }
         if action == "save" {
             guard let reps, (1...999).contains(reps), ["", "0", "1", "2", "3", "4+"].contains(rir) else { return }
             extra["reps"] = String(reps)
             extra["rir"] = rir
         }
+        if action == "stop" {
+            loadReadback = nil
+            awaitingRelease = true
+        }
+        // Retry the phone's confirmed draft verbatim. Never reconstruct a set
+        // on the wrist or replay a write automatically after reconnection.
+        if action == "retrySave", kg != nil || reps != nil || !rir.isEmpty { return }
+        if action == "save" || action == "retrySave" { saving = true }
         rejected = false
         pending = action
         send(action, via: session, fields: extra)
@@ -144,6 +177,26 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
         })
     }
 
+    private func observeLoad(_ snapshot: P1Snapshot) {
+        guard let load = loadReadback else { return }
+        guard !rejected, load.issued.duration(to: .now) < .seconds(3),
+              snapshot.token != load.origin.token, snapshot["heartbeat"] != state["heartbeat"],
+              snapshot["exercise"] == load.origin["exercise"], snapshot["target"] == load.origin["target"],
+              snapshot["armed"] == "1", snapshot["preflight"] == "0", snapshot["canStop"] == "0" else {
+            loadReadback = nil
+            return
+        }
+        if snapshot.phase == "busy" { return }
+        loadReadback = nil
+        // canLoad requires fresh symmetric BLE telemetry matching both cables.
+        // An accepted command, or the displayed number alone, proves neither.
+        if pending == nil, state.phase == "busy", snapshot.token != state.token,
+           snapshot.phase == "idle", snapshot.kg == load.kg, snapshot.limits?.contains(load.kg) == true,
+           snapshot.allows("load") {
+            WKInterfaceDevice.current().play(.success)
+        }
+    }
+
     private func accept(_ reply: [String: String]?, for id: UUID) {
         guard visible, request == id else { return }
         guard let reply, sent.duration(to: .now) < .seconds(2) else { disconnect(); return }
@@ -157,11 +210,16 @@ final class P1Link: NSObject, ObservableObject, WCSessionDelegate {
         }
         if pending != nil { rejected = snapshot["accepted"] != "1" }
         else if state.token != snapshot.token { rejected = false }
+        if !snapshot.allows("stop") || rejected { awaitingRelease = false }
+        if snapshot.phase != "busy" || rejected { saving = false }
+        observeLoad(snapshot)
         if (pending == "start" || pending == "checkStart") && !rejected { startingRevision = state.token }
         if startingRevision != snapshot.token { startingRevision = nil }
         if snapshot.checkRunning && !state.checkRunning && pending != "stop" {
             WKInterfaceDevice.current().play(.notification)
         }
+        // A sync may straddle the very last timer tick.
+        if pending == nil && snapshot.phase == "idle" { signalRestIfDue() }
         if snapshot.rest != state.rest {
             restToSignal = snapshot.deadline > .now ? snapshot.rest : nil
         }

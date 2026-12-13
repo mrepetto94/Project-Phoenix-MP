@@ -102,11 +102,9 @@ import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
 import com.devil.phoenixproject.presentation.viewmodel.RoutineResumeEntryPoint
 import com.devil.phoenixproject.ui.theme.Spacing
 import com.devil.phoenixproject.util.KmpUtils
-import kotlin.time.Clock
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import projectphoenix.shared.generated.resources.Res
@@ -205,7 +203,10 @@ fun HomeScreen(
         }
     }
     val zone = TimeZone.currentSystemDefault()
-    val today = Clock.System.now().toLocalDateTime(zone).date
+    val today = rememberP1Date()
+    val daily = if (onConnectP1 != null && activeProfile != null && viewModel.isRoutineResumeProfileCurrent(profileId)) {
+        rememberP1Home(viewModel, profileId, today)
+    } else null
     val (trainingDays, lastUsed) = remember(recentSessions, today, zone, profileId) {
         homeHistory(recentSessions, today, zone, profileId)
     }
@@ -236,6 +237,7 @@ fun HomeScreen(
     PhoenixScreenBackground {
         HomeLaunchPad(
             onConnectP1 = onConnectP1,
+            daily = daily,
             hasHistory = recentActivityHistory.isNotEmpty() || trainingDays.isNotEmpty(),
             completedCycleDays = cycleProgress?.completedDays.orEmpty(),
             lastUsed = lastUsed,
@@ -313,6 +315,7 @@ internal fun HomeLaunchPad(
     hasHistory: Boolean = false,
     completedCycleDays: Set<Int> = emptySet(),
     lastUsed: Map<String, Long> = emptyMap(),
+    daily: P1HomePlan? = null,
     history: LazyListScope.() -> Unit = {},
 ) {
     var pickedId by rememberSaveable(assessmentProfileId) { mutableStateOf<String?>(null) }
@@ -322,6 +325,7 @@ internal fun HomeLaunchPad(
     var more by remember { mutableStateOf(false) }
     val canStartCycle = runnableCycleStart != null
     val connect = onConnectP1
+    val coaching = daily?.takeIf { picked == null }
     val canChoose = choices.isNotEmpty()
     val picking = choosing && canChoose && connect != null
     val byRecency = remember(choices, lastUsed) { choices.sortedByDescending { lastUsed[it.id] } }
@@ -339,7 +343,7 @@ internal fun HomeLaunchPad(
         scope.launch { scroll.scrollToItem(0) }
     }
     val windowHeight = LocalWindowSizeClass.current.heightDp
-    val illustrate = connect != null && activeCycle == null && !canChoose && !hasHistory &&
+    val illustrate = connect != null && coaching == null && activeCycle == null && !canChoose && !hasHistory &&
         windowHeight >= 700.dp && LocalDensity.current.fontScale <= 1.15f
 
     Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxSize()) {
@@ -399,8 +403,9 @@ internal fun HomeLaunchPad(
                     }
                     if (connect != null) {
                         val plan = remember(picked) { picked?.let { InnodigymP1Routine.from(it) } }
-                        val title = picked?.name ?: stringResource(Res.string.p1_free)
-                        val detail = if (picked == null || plan == null) stringResource(Res.string.home_free_hint) else {
+                        val title = picked?.name ?: coaching?.plan?.name ?: stringResource(Res.string.p1_free)
+                        val detail = if (coaching != null) coaching.detail()
+                        else if (picked == null || plan == null) stringResource(Res.string.home_free_hint) else {
                             val count = picked.exercises.size
                             val exercises = if (count == 1) stringResource(Res.string.exercise_count_one)
                                 else stringResource(Res.string.exercise_count_other, count)
@@ -414,7 +419,7 @@ internal fun HomeLaunchPad(
                         if (canStartCycle) {
                             // Show just one dial. The cycle and the selected saved routine may have
                             // the same name, but only the stock route includes cycle adjustments.
-                            val explanation = if (picked == null) stringResource(Res.string.home_choose_p1_plan) else
+                            val explanation = if (coaching != null) detail else if (picked == null) stringResource(Res.string.home_choose_p1_plan) else
                                 detail + "\n" + stringResource(Res.string.home_p1_saved_plan)
                             if (canChoose) {
                                 HomeDisclosure(title, explanation, choosing) { choosing = !choosing }
@@ -426,7 +431,7 @@ internal fun HomeLaunchPad(
                                 title = title,
                                 detail = detail,
                                 expanded = if (canChoose) choosing else null,
-                                actionLabel = if (canChoose) stringResource(
+                                actionLabel = if (coaching != null) "Daily Coach" else if (canChoose) stringResource(
                                     if (picked == null) Res.string.home_pick_routine else Res.string.home_change_routine,
                                 ) else null,
                                 onClick = if (canChoose) ({ choosing = !choosing }) else null,
@@ -439,7 +444,7 @@ internal fun HomeLaunchPad(
                                     val last = choice?.let { lastUsed[it.id] }
                                     val selectedChoice = choice?.id == picked?.id
                                     PhoenixNavRow(
-                                        title = choice?.name ?: stringResource(Res.string.p1_free),
+                                        title = choice?.name ?: daily?.plan?.name ?: stringResource(Res.string.p1_free),
                                         detail = last?.let {
                                             stringResource(Res.string.home_last_session, KmpUtils.formatTimestamp(
                                                 it, stringResource(Res.string.home_recent_activity_date_pattern),
@@ -456,7 +461,7 @@ internal fun HomeLaunchPad(
                                 HomeDisclosure(stringResource(Res.string.action_preview), null, preview) { preview = !preview }
                                 if (preview) P1RoutinePreview(plan)
                             }
-                        } else if (recent != null && picked == null) {
+                        } else if (recent != null && picked == null && coaching == null) {
                             // Selecting a previous workout only changes the offline preview.
                             PhoenixNavRow(
                                 title = stringResource(Res.string.home_recent_choice, recent.name),
@@ -512,9 +517,10 @@ internal fun HomeLaunchPad(
                 verticalArrangement = Arrangement.spacedBy(Spacing.small),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (picked != null && titleScrolledAway) {
+                val selectedName = picked?.name ?: coaching?.plan?.name
+                if (selectedName != null && titleScrolledAway) {
                     Text(
-                        picked.name,
+                        selectedName,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -522,7 +528,7 @@ internal fun HomeLaunchPad(
                     )
                 }
                 Text(
-                    text = stringResource(Res.string.p1_training_hint),
+                    text = coaching?.progress() ?: stringResource(Res.string.p1_training_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,

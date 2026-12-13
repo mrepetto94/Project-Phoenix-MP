@@ -27,6 +27,16 @@ internal data class P1Prescription(
 
 @Serializable
 internal data class P1Day(val date: String, val id: String, val name: String, val sets: List<P1Prescription>) {
+    // Actual weight, reps and RIR may differ from the prescription.
+    fun matches(log: P1DayLog): Boolean =
+        date == log.date && id == log.planId && name == log.name && log.sets.size <= sets.size &&
+            log.sets.indices.all { i ->
+                val actual = log.sets[i]
+                val target = sets[i]
+                actual.exercise == target.exercise && actual.bodyweight == target.bodyweight &&
+                    actual.warmup == target.warmup && actual.setup == target.setup
+            }
+
     fun validFor(today: String) = date == today && id.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}")) && name.isNotBlank() && name.length <= 100 &&
         sets.size in 1..128 && sets.all {
             it.exercise.isNotBlank() && it.exercise.length <= 100 && it.setup.length <= 100 && it.rest in 0..900 &&
@@ -45,6 +55,12 @@ internal data class P1RecordedSet(
 internal data class P1DayLog(
     val date: String, val name: String, val planId: String? = null,
     val id: String = generateUUID(), val complete: Boolean = false, val sets: List<P1RecordedSet> = emptyList(),
+)
+
+/** Local only. The queue and the server always receive the original P1DayLog schema. */
+@Serializable
+private data class P1Resume(
+    val date: String, val workoutId: String, val plan: P1Day?, val completed: Set<String>,
 )
 
 internal sealed interface P1Sync {
@@ -86,14 +102,58 @@ internal class P1Coach(
     fun latest(): P1DayLog? = runCatching {
         p1Json.decodeFromString<P1DayLog>(prefs.getString(prefix + "last", ""))
     }.getOrNull()
+    private fun resume(date: String): P1Resume? = runCatching {
+        p1Json.decodeFromString<P1Resume>(prefs.getString(prefix + "resume", "")).takeIf { it.date == date }
+    }.getOrNull()
+
+    fun activePlan(): P1Day? {
+        if (!isOwner()) return null
+        val last = latest()?.takeIf { it.date == today }
+        val saved = resume(today)
+        if (last != null && !last.complete && last.sets.isNotEmpty()) {
+            // A newly downloaded plan must not interrupt a free session either.
+            if (last.planId == null) return null
+            if (saved?.workoutId == last.id) {
+                saved.plan?.takeIf { it.validFor(today) && it.matches(last) }?.let { return it }
+            }
+        }
+        return cachedPlan()?.takeUnless {
+            (last?.complete == true && last.planId == it.id) || saved?.completed?.contains(it.id) == true
+        }
+    }
+
+    private fun rememberSession(workout: P1DayLog, plan: P1Day?) {
+        val saved = resume(workout.date)
+        val previous = latest()?.takeIf { it.date == workout.date }
+        val completed = buildSet<String> {
+            saved?.let { addAll(it.completed) }
+            if (previous?.complete == true) previous.planId?.let { add(it) }
+            if (workout.complete) workout.planId?.let { add(it) }
+        }
+        val pinned = if (workout.complete || workout.planId == null) null else {
+            val frozen = saved?.takeIf { it.workoutId == workout.id }?.plan
+            (frozen ?: plan ?: cachedPlan())?.takeIf { it.validFor(workout.date) && it.matches(workout) }
+        }
+        val session = P1Resume(workout.date, workout.id, pinned, completed)
+        prefs.putString(prefix + "resume", p1Json.encodeToString(session))
+    }
+
+    // Preserve a matching in-progress prescription from a pre-snapshot build before a GET replaces it.
+    private fun preserveLegacySession() {
+        val last = latest()?.takeIf { it.date == today && !it.complete && it.planId != null } ?: return
+        if (resume(today)?.workoutId == last.id) return
+        cachedPlan()?.takeIf { it.matches(last) }?.let { rememberSession(last, it) }
+    }
+
     fun clearPairing() {
         prefs.remove(prefix + "paired")
         prefs.remove(prefix + "plan")
         prefs.keys.filter { it.startsWith(queue) }.forEach { prefs.remove(it) }
     }
-    fun record(workout: P1DayLog) {
+    fun record(workout: P1DayLog, plan: P1Day? = null) {
         require(isOwner() && workout.sets.isNotEmpty() && workout.sets.size <= 128)
         val json = p1Json.encodeToString(workout)
+        rememberSession(workout, plan)
         prefs.putString(prefix + "last", json)
         if (paired) prefs.putString(queue + workout.id, json)
     }
@@ -139,9 +199,15 @@ internal class P1Coach(
                 200 -> {
                     val plan = p1Json.decodeFromString<P1Day>(response.bodyAsText())
                     check(plan.validFor(today))
-                    if (isOwner() && paired) prefs.putString(prefix + "plan", p1Json.encodeToString(plan))
+                    if (isOwner() && paired) {
+                        preserveLegacySession()
+                        prefs.putString(prefix + "plan", p1Json.encodeToString(plan))
+                    }
                 }
-                404 -> prefs.remove(prefix + "plan")
+                404 -> {
+                    preserveLegacySession()
+                    prefs.remove(prefix + "plan")
+                }
                 401 -> return@withLock P1Sync.Unpaired
                 else -> return@withLock P1Sync.Failed
             }

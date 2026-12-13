@@ -169,6 +169,20 @@ final class Simulation: NSObject {
         current["phase"] = "review"
         current["canSave"] = "1"
         check(await send(request(await send(), "save"))["accepted"] == "1", "Native save rejected")
+        let review = await send()
+        check(await send(request(review, "retrySave"))["accepted"] == "0", "Retry during review")
+        current["phase"] = "retrySave"
+        current["token"] = "draft"
+        current["canSave"] = "0"
+        let failed = await send()
+        check(await send(request(review, "retrySave"))["accepted"] == "0", "Stale draft retry")
+        var rewritten = request(failed, "retrySave")
+        rewritten["reps"] = "12"
+        check(await send(rewritten)["accepted"] == "0", "Changed draft through retry")
+        let retry = request(failed, "retrySave")
+        check(await send(retry)["accepted"] == "1", "Locked native retry rejected")
+        check(sent.last?["origin"] == "native" && sent.last?.count == 5, "Unexpected retry fields")
+        check(await send(retry)["accepted"] == "0", "Duplicate draft retry")
         current["phase"] = "rest"
         check(await send(request(await send(), "skip"))["accepted"] == "1", "Native skip rejected")
         current["phase"] = "idle"
@@ -198,7 +212,10 @@ final class Simulation: NSObject {
         current["backgroundEligible"] = "0"
         publish()
         check(await send(request(await send(), "enable"))["accepted"] == "1", "Foreground navigation blocked")
-        check(sent.compactMap { $0["action"] } == ["load", "start", "stop", "save", "skip", "enable"], "Unexpected command list")
+        check(sent.compactMap { $0["action"] } == ["load", "start", "stop", "save", "retrySave", "skip", "enable"], "Unexpected command list")
+        current["phase"] = "retrySave"
+        publish()
+        check(!bridge.submitLive(request(await send(), "retrySave")), "Widget submitted a draft retry")
         await verification()
         print("OK (\(count) assertions, real P1WatchBridge, simulated lifecycle and transport)")
     }

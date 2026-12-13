@@ -178,6 +178,8 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
             return phase == "review" && snapshot["canSave"] == "1" && ["", "0", "1", "2", "3", "4+"].contains(rir)
         case "skip":
             return fields.count == 4 && phase == "rest"
+        case "retrySave":
+            return fields.count == 4 && phase == "retrySave"
         default:
             return false
         }

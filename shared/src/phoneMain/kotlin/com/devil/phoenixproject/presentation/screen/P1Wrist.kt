@@ -16,6 +16,7 @@ internal expect fun publishP1Wrist(message: WristMessage)
 
 internal data class P1WristLabels(
     val free: String, val unit: String, val enable: String, val check: String, val physical: String,
+    val manualLoad: String = "",
 ) {
     // A locked phone can receive a sync before Compose renders the next set.
     // Keep localized constants, never the last frame's prescription.
@@ -104,9 +105,11 @@ internal class P1Wrist(
     val inFlight get() = stopAvailable || pending != null || (preflight && probe.pending != null)
     val preflight get() = enabled && !armed
     val trialActive get() = preflight && (probe.active || probe.pending is InnodigymP1Action.StartAt)
+    val targetSupported get() = day.owner.next?.kg?.let { InnodigymP1Mode.Standard.supportsKg(it) } ?: true
 
     fun enable() {
-        if (!day.changeable || day.manual || day.guestTurn || day.guestName.isNotEmpty() || day.turn.finished || day.turn.next?.bodyweight == true) return
+        if (!targetSupported || !day.changeable || day.manual || day.guestTurn || day.guestName.isNotEmpty() ||
+            day.turn.finished || day.turn.next?.bodyweight == true) return
         day.menu = false
         enabled = true
     }
@@ -263,7 +266,7 @@ internal class P1Wrist(
 
     // Enabling control opens the short check without issuing a BLE command.
     // Re-evaluate on receipt: the athlete or the machine may have moved.
-    private val canEnable get() = !enabled && commands == null && day.changeable &&
+    private val canEnable get() = targetSupported && !enabled && commands == null && day.changeable &&
         !day.menu && !day.manual && !day.guestTurn && day.guestName.isEmpty() &&
         !day.owner.finished && day.owner.next?.bodyweight != true && day.failure == null &&
         day.owner.remaining(now()) == 0 && nativeConnected
@@ -271,7 +274,7 @@ internal class P1Wrist(
     private val mayControl: Boolean get() {
         val m = machine ?: return false
         val data = day.load ?: return false
-        return armed && enabled && fresh && !inFlight && day.changeable && !day.menu &&
+        return targetSupported && armed && enabled && fresh && !inFlight && day.changeable && !day.menu &&
             !day.guestTurn && day.guestName.isEmpty() && !day.manual && !day.turn.finished &&
             day.turn.next?.bodyweight != true && day.turn.remaining(now()) == 0 && m.canStartSet &&
             data.mode == InnodigymP1Mode.Standard && data.mode.supportsKg(data.kg) &&
@@ -281,10 +284,15 @@ internal class P1Wrist(
         day.safe && !day.saving && day.pending == null && !it.settling &&
             (it.bodyweight || it.kg != null) && !day.menu
     } == true
+    private val canRetrySave get() = day.pending?.let { draft ->
+        day.safe && !day.saving && !day.menu && !day.guestTurn && !preflight && !inFlight &&
+            !day.owner.finished && draft.observed != null && draft.group == day.owner.log
+    } == true
     private fun phase(): String = when {
         day.guestTurn -> "offline"
         day.uncertain || day.failure != null && !day.manual -> "warning"
         stopAvailable || day.active != null -> "active"
+        canRetrySave -> "retrySave"
         preflight || day.menu || inFlight || !day.safe || day.saving || day.pending != null -> "busy"
         day.review != null -> "review"
         day.owner.finished -> "done"
@@ -295,7 +303,8 @@ internal class P1Wrist(
         val shape = listOf(day.owner.log.id, day.owner.index, day.owner.until, day.guestTurn,
             day.guestName, day.menu, day.manual, phase(), day.load, day.review, day.review?.count,
             day.review?.kg, day.review?.settling, day.review?.queued, day.active?.serial,
-            canEnable, preflight, checkKg, canCheckLoad, canCheckStart, checkRunning, mayControl, canReview)
+            canEnable, preflight, checkKg, canCheckLoad, canCheckStart, checkRunning, mayControl, canReview,
+            day.pending?.sessionId)
         if (lastShape != shape || prepared?.elapsedNow()?.inWholeMilliseconds?.let { it !in 0..7999 } == true) {
             invalidate()
             lastShape = shape
@@ -316,7 +325,8 @@ internal class P1Wrist(
         val hint = when {
             phase == "warning" -> labels.physical
             preflight -> labels.check
-            phase == "idle" && !enabled && !day.manual && target?.bodyweight != true -> labels.enable
+            (phase == "idle" || phase == "rest") && !targetSupported -> labels.manualLoad
+            phase == "idle" && canEnable -> labels.enable
             else -> ""
         }
         fun bit(v: Boolean) = if (v) "1" else "0"
@@ -382,6 +392,12 @@ internal class P1Wrist(
             "skip" -> {
                 if (phase() != "rest") return false
                 day.owner.until = 0
+            }
+            "retrySave" -> {
+                if (!native || message.size != 5 || phase() != "retrySave") return false
+                // Retry the phone's frozen draft, including the same set and session IDs.
+                val recorded = day.pending?.observed ?: return false
+                save(recorded.rir.orEmpty())
             }
             "save" -> {
                 val review = day.review ?: return false

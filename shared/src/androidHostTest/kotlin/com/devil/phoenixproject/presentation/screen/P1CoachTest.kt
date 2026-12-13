@@ -28,6 +28,11 @@ class P1CoachTest {
         "first", "Row", 20, 8, "2–3", "Standard", false, false, 1_000_000L, "Two cables",
     )
     private val log = P1DayLog(today, "Pull B", plan.id, "session", sets = listOf(set))
+    private val squat = P1Day(today, "legs", "Gambe", List(2) {
+        P1Prescription("Belt squat", 10, 8, 120, "2", "Belt")
+    })
+    private val first = set.copy(exercise = "Belt squat", kg = 6, reps = 9, setup = "Belt")
+    private val inProgress = P1DayLog(today, squat.name, squat.id, "session", sets = listOf(first))
     private var owner = "one"
     private var pairStatus = HttpStatusCode.OK
     private var pairReply = "{}"
@@ -197,5 +202,112 @@ class P1CoachTest {
         planStatus = HttpStatusCode.NotFound
         assertEquals(P1Sync.Ok, source.sync())
         assertNull(source.cachedPlan())
+    }
+
+    @Test fun frozenPlanSurvivesReplacementRemovalOfflineAndProfileSwitch() = runBlocking {
+        planReply = Json.encodeToString(squat)
+        val source = coach()
+        assertEquals(P1Sync.Ok, source.sync(enroll = true))
+        source.record(inProgress, source.activePlan())
+        // Even a same-ID edit changing only the *next* exercise must wait.
+        val changed = squat.copy(sets = listOf(squat.sets.first(), P1Prescription("Row")))
+        for (replacement in listOf(changed, plan)) {
+            planReply = Json.encodeToString(replacement)
+            assertEquals(P1Sync.Ok, source.sync())
+            assertEquals(replacement, source.cachedPlan())
+            assertEquals(squat, coach().activePlan())
+        }
+        planStatus = HttpStatusCode.NotFound
+        assertEquals(P1Sync.Ok, source.sync())
+        assertNull(coach().cachedPlan())
+        owner = "two"
+        assertNull(source.activePlan())
+        assertNull(coach("two").activePlan())
+        owner = "one"
+        val offline = coach(endpoint = null)
+        val resumed = P1Turn(today, "Free", 90, plan = offline.activePlan(), previous = offline.latest())
+        assertEquals(inProgress, resumed.log)
+        assertEquals(squat.sets.last(), resumed.next)
+        assertEquals(119, resumed.remaining(first.endedAtMs + 1_000))
+        assertEquals(listOf(inProgress), submitted)
+    }
+
+    @Test fun finalPrescribedSetIsCompleteOnDiskAndOnTheWireBeforeExplicitDismissal() = runBlocking {
+        planReply = Json.encodeToString(squat)
+        val source = coach()
+        assertEquals(P1Sync.Ok, source.sync(enroll = true))
+        val turn = P1Turn(today, "Free", 90, plan = squat, previous = inProgress.copy(sets = emptyList()))
+        val projected = turn.projected(first)
+        assertEquals(inProgress, projected)
+        assertEquals(0, turn.index)
+        source.record(projected, turn.day)
+        turn.append(first)
+        assertEquals(projected, turn.log)
+        val second = first.copy(id = "second", reps = 8)
+        val finished = turn.projected(second)
+        assertTrue(finished.complete)
+        source.record(finished, turn.day)
+        turn.append(second)
+        assertEquals(finished, turn.log)
+        assertTrue(turn.finished)
+        assertFailsWith<IllegalStateException> { turn.projected(second) }
+        assertEquals(finished, coach().latest())
+        assertNull(coach().activePlan())
+        receipt = """{"id":"session","sets":2,"complete":false}"""
+        assertEquals(P1Sync.Failed, source.sync())
+        assertTrue(source.waiting)
+        receipt = """{"id":"session","sets":2,"complete":true}"""
+        assertEquals(P1Sync.Ok, coach().sync())
+        assertFalse(source.waiting)
+        assertEquals(listOf(finished, finished), submitted)
+        assertNull(coach().activePlan())
+    }
+
+    @Test fun completionIsScopedToThePlanProfileAndLocalDateEvenAfterFreeTraining() = runBlocking {
+        val source = coach()
+        planReply = Json.encodeToString(squat)
+        source.record(inProgress.copy(date = "2026-12-12", complete = true))
+        assertEquals(P1Sync.Ok, source.sync(enroll = true))
+        assertEquals(squat, source.activePlan())
+        source.record(inProgress.copy(complete = true), squat)
+        assertNull(source.activePlan())
+        val free = P1Turn(today, "Free", 90)
+        free.append(set)
+        assertFalse(free.log.complete)
+        source.record(free.log)
+        assertEquals(free.log, P1Turn(today, "Free", 90, previous = coach().latest()).log)
+        source.record(free.log.copy(complete = true))
+        assertNull(coach().activePlan())
+        owner = "two"
+        val other = coach("two")
+        assertEquals(P1Sync.Ok, other.sync(enroll = true))
+        assertEquals(squat, other.activePlan())
+    }
+
+    @Test fun legacyLogKeepsItsOriginalPrescriptionWithoutRewritingHistory() = runBlocking {
+        val prefix = "p1.coach.v1.one."
+        val raw = Json.encodeToString(inProgress)
+        settings.putString(prefix + "last", raw)
+        settings.putString(prefix + "plan", Json.encodeToString(squat))
+        assertEquals(P1Sync.Ok, coach().sync(enroll = true))
+        assertEquals(plan, coach().cachedPlan())
+        assertEquals(squat, coach().activePlan())
+        assertEquals(raw, settings.getStringOrNull(prefix + "last"))
+        assertTrue(submitted.isEmpty())
+    }
+
+    @Test fun progressNeverSkipsAnUnrelatedExerciseOrCrossesDatesOrPlanIds() {
+        for (unrelated in listOf(
+            inProgress.copy(date = "2026-12-12"),
+            inProgress.copy(planId = "different"),
+            inProgress.copy(sets = listOf(first.copy(exercise = "Row"))),
+            inProgress.copy(sets = listOf(first.copy(warmup = true))),
+            inProgress.copy(sets = listOf(first.copy(setup = "Bar"))),
+            inProgress.copy(complete = true),
+        )) {
+            val turn = P1Turn(today, "Free", 90, plan = squat, previous = unrelated)
+            assertEquals(0, turn.index)
+            assertFalse(turn.log.id == unrelated.id)
+        }
     }
 }

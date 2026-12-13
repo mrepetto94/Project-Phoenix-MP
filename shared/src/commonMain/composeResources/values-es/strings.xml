@@ -140,6 +140,11 @@
     <string name="progress_more_charts">Más gráficos</string>
     <string name="p1_choose_trainer">Elige la máquina</string>
     <string name="p1_other_trainer">Otra máquina</string>
+    <string name="p1_day_manual_load">Ajusta el peso en la P1 Max</string>
+    <string name="p1_day_saving">Guardando…</string>
+    <string name="p1_day_rir_save">Toca un número para guardar</string>
+    <string name="p1_day_guest_sets">Series del invitado · %1$d</string>
+    <string name="p1_day_machine">En la P1 Max</string>
     <string name="p1_day_guest">Invitado</string>
     <string name="p1_day_me">Yo</string>
     <string name="p1_day_turn">Pasar a %1$s</string>

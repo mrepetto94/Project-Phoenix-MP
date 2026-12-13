@@ -139,6 +139,11 @@
     <string name="progress_more_charts">More charts</string>
     <string name="p1_choose_trainer">Choose your trainer</string>
     <string name="p1_other_trainer">Other trainer</string>
+    <string name="p1_day_manual_load">Set the weight on the P1 Max</string>
+    <string name="p1_day_saving">Saving…</string>
+    <string name="p1_day_rir_save">Tap a number to save</string>
+    <string name="p1_day_guest_sets">Guest sets · %1$d</string>
+    <string name="p1_day_machine">On the P1 Max</string>
     <string name="p1_day_guest">Guest</string>
     <string name="p1_day_me">Me</string>
     <string name="p1_day_turn">Switch to %1$s</string>

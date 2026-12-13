@@ -150,6 +150,11 @@
     <string name="progress_more_charts">Weitere Diagramme</string>
     <string name="p1_choose_trainer">Trainingsgerät auswählen</string>
     <string name="p1_other_trainer">Anderes Gerät</string>
+    <string name="p1_day_manual_load">Gewicht an der P1 Max einstellen</string>
+    <string name="p1_day_saving">Speichern…</string>
+    <string name="p1_day_rir_save">Zum Speichern auf eine Zahl tippen</string>
+    <string name="p1_day_guest_sets">Gastsätze · %1$d</string>
+    <string name="p1_day_machine">An der P1 Max</string>
     <string name="p1_day_guest">Gast</string>
     <string name="p1_day_me">Ich</string>
     <string name="p1_day_turn">Zu %1$s wechseln</string>

@@ -222,12 +222,14 @@ class InnodigymP1FullSetTest {
                     rig.sample()
                 }
                 val request = if (trial) InnodigymP1Action.StartAt(20) { true } else checkLoad(80)
+                // All four cases share the same virtual clock. Rig records absolute write times.
+                val requestAt = testScheduler.currentTime
                 rig.send(request)
                 advanceTimeBy(50)
                 rig.send(stop)
                 assertTrue(rig.starts.isEmpty())
                 assertTrue(rig.configurations.isEmpty())
-                assertEquals(listOf(50L), rig.stops)
+                assertEquals(listOf(requestAt + 50L), rig.stops)
                 assertEquals(if (trial) stop else request, rig.latest.processed)
                 assertFalse(rig.latest.setArmed)
                 rig.finish()

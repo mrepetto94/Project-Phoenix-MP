@@ -299,6 +299,45 @@ class P1WristTest {
         assertTrue(reopened.tryReceive().isFailure)
     }
 
+    @Test fun unsupportedTargetsOfferManualGuidanceWithoutOpeningTheTrialOrMovingTheMachine() {
+        val hints = labels.copy(manualLoad = "Use the machine")
+        for (kg in listOf(1, 11, 75)) {
+            day.owner = P1Turn(today, "Free", 60, plan = P1Day(today, "legs", "Legs",
+                listOf(P1Prescription("Belt squat", kg = kg))))
+            assertFalse(wrist.targetSupported)
+            assertEquals("Use the machine", wrist.snapshot(hints)["hint"])
+            assertEquals("0", state()["canEnable"])
+            assertFalse(send("enable"))
+            wrist.enable()
+            assertFalse(wrist.enabled)
+            day.owner.until = now + 10_000
+            assertEquals("rest", state()["phase"])
+            assertEquals("Use the machine", wrist.snapshot(hints)["hint"])
+        }
+    }
+
+    @Test fun anArmedSessionCannotLoadOrStartAnUnsupportedNextSetButStillAllowsReview() {
+        val plan = P1Day(today, "legs", "Legs", listOf(
+            P1Prescription("Squat", kg = 2), P1Prescription("Row", kg = 12),
+        ))
+        day.owner = P1Turn(today, "Free", 60, plan = plan)
+        val commands = arm()
+        val ready = state().getValue("token")
+        day.owner.append(P1RecordedSet("s", "Squat", 2, 10, "2", "Standard", false, false, now, ""))
+        day.owner.until = 0
+        assertFalse(wrist.targetSupported)
+        assertEquals("0", state()["canLoad"])
+        assertEquals("0", state()["canStart"])
+        assertFalse(send("load", "kg" to "10"))
+        assertFalse(send("start", "kg" to "2", token = ready))
+        assertFalse(send("start", "kg" to "2"))
+        assertTrue(commands.tryReceive().isFailure)
+        day.manualEntry(now)
+        requireNotNull(day.review).setKg("12")
+        assertTrue(send("save", "reps" to "9", "rir" to "2"))
+        assertEquals(listOf("2"), saved)
+    }
+
     @Test fun bothCablesTheReadbackAndThePlannedLoadMustAgree() {
         day.owner = P1Turn(today, "Free", 60, plan = P1Day(today, "a", "A", listOf(P1Prescription("Row", kg = 8))))
         val commands = arm()
@@ -411,6 +450,61 @@ class P1WristTest {
         assertFalse(send("save", "reps" to "9", "rir" to "4+", token = token, id = "confirmed"))
         assertFalse(send("save", "reps" to "9", "rir" to "4+", token = token))
         assertEquals(listOf("4+"), saved)
+    }
+
+    @Test fun onlyTheNativeWatchCanRetryTheExactFailedDraftOnceWithoutEditsOrMotorWrites() {
+        val commands = arm()
+        day.manualEntry(now)
+        val check = requireNotNull(day.review)
+        check.setKg("8")
+        check.setReps("9")
+        val old = state().getValue("token")
+        val draft = requireNotNull(day.draft("4+", "Free"))
+        day.saving = true
+        assertEquals("busy", state()["phase"])
+        assertFalse(send("retrySave"))
+        day.saving = false
+        assertEquals("retrySave", state()["phase"])
+        assertEquals("0", state()["canSave"])
+        assertFalse(send("retrySave", origin = "live"))
+        assertFalse(send("retrySave", token = old))
+        assertFalse(send("retrySave", "rir" to "0"))
+        assertFalse(send("retrySave", "reps" to "1"))
+        assertFalse(send("save", "reps" to "1", "rir" to "0"))
+        assertFalse(send("skip"))
+        assertFalse(send("enable"))
+        assertFalse(send("load", "kg" to "8"))
+        assertFalse(send("start", "kg" to "2"))
+        assertTrue(wrist.pauseForWatch())
+        val token = state().getValue("token")
+        assertTrue(send("retrySave", token = token, id = "retry"))
+        assertFalse(send("retrySave", token = token))
+        assertFalse(send("retrySave", id = "retry"))
+        assertTrue(day.pending === draft)
+        assertEquals(9, draft.observed?.reps)
+        assertEquals(listOf("4+"), saved)
+        assertTrue(commands.tryReceive().isFailure)
+    }
+
+    @Test fun retryCannotFollowAReplacedDraftOrBypassUnsafeState() {
+        day.manualEntry(now)
+        requireNotNull(day.review).apply { setKg("8"); setReps("9") }
+        day.draft("1", "Free")
+        val old = state().getValue("token")
+        day.pending = null
+        day.draft("", "Free")
+        assertFalse(send("retrySave", token = old))
+        day.uncertain = true
+        assertEquals("warning", state()["phase"])
+        assertFalse(send("retrySave"))
+        day.uncertain = false
+        day.idle = false
+        assertFalse(send("retrySave"))
+        day.idle = true
+        assertTrue(send("retrySave"))
+        assertEquals(listOf(""), saved)
+        day.owner = P1Turn(today, "Free", 60)
+        assertFalse(send("retrySave"))
     }
 
     @Test fun manualCountWithoutRirAndSkipAreScopedToTheCurrentSet() {

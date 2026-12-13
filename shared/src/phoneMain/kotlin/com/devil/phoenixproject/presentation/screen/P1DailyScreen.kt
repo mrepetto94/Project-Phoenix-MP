@@ -14,11 +14,8 @@ import com.devil.phoenixproject.presentation.manager.MachineSafetyUiState
 import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import kotlinx.datetime.*
 import kotlin.time.AbstractLongTimeSource
 import kotlin.time.DurationUnit
-import kotlin.time.Clock
 import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -58,16 +55,17 @@ internal fun P1TrainingScreen(
     val prefs: Settings = koinInject()
     val service: InnodigymP1Diagnostics = koinInject()
     val routines by viewModel.routines.collectAsState()
-    val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString() }
+    val calendarDate = rememberP1Date().toString()
+    var today by remember { mutableStateOf(calendarDate) }
     val free = stringResource(Res.string.p1_day_blank)
-    val coach = remember {
+    val coach by rememberUpdatedState(remember(today) {
         P1Coach(prefs, originalProfile, today) { viewModel.isRoutineResumeProfileCurrent(originalProfile) }
-    }
+    })
     val rest = remember { viewModel.workoutParameters.value.justLiftRestSeconds.takeIf { it > 0 } ?: 90 }
     val log = remember { P1SetLog(viewModel, originalProfile, free) }
     val state = remember {
         val last = coach.latest()?.takeIf { it.date == today }
-        val cached = coach.cachedPlan()?.takeUnless { last?.complete == true && last.planId == it.id }
+        val cached = if (initialRoutine == null) coach.activePlan() else null
         P1DailyState(P1Turn(today, free, rest, initialRoutine, cached, last), P1Turn(today, free, rest))
     }
     val wrist = remember(state) { P1Wrist(state, WristClock) }
@@ -83,29 +81,48 @@ internal fun P1TrainingScreen(
         }
     }
     var watch by remember { mutableStateOf(prefs.getBoolean(activityKey, coach.available && firstProfile == originalProfile)) }
-    var syncRevision by remember { mutableIntStateOf(0) }
+    var ownerRefreshPending by remember(coach) { mutableStateOf(false) }
+    var waiting by remember(coach) { mutableStateOf(coach.paired && coach.waiting) }
+    fun mayFollowCoach() = followCoach && !wrist.enabled && !wrist.inFlight && state.owner.index == 0 &&
+        !state.guestTurn && state.guestName.isEmpty() && !state.menu && !state.manual && !state.uncertain &&
+        !state.missed && !state.saving && state.review == null && state.pending == null &&
+        state.active == null && (!state.linked || state.idle)
+    fun refreshOwner() {
+        state.owner = P1Turn(today, free, rest, plan = coach.activePlan(), previous = coach.latest())
+    }
     fun sync(enroll: Boolean) {
         if (syncing) return
         syncing = true
+        val source = coach
         scope.launch {
             try {
-                result = coach.sync(enroll)
-                if (result == P1Sync.Ok && followCoach && !wrist.enabled && state.owner.index == 0 &&
-                    state.active == null && state.review == null && !state.guestTurn && !state.uncertain) {
-                    val previous = coach.latest()
-                    val plan = coach.cachedPlan()?.takeUnless { previous?.complete == true && previous.planId == it.id }
-                    state.owner = P1Turn(today, free, rest, plan = plan, previous = previous)
-                }
+                val response = source.sync(enroll)
+                if (source !== coach) return@launch
+                result = response
+                waiting = source.paired && source.waiting
+                if (response == P1Sync.Ok && followCoach) ownerRefreshPending = true
             } finally {
                 syncing = false
             }
         }
     }
-    LaunchedEffect(syncRevision) {
-        if (coach.paired) {
-            snapshotFlow { syncing }.first { !it }
-            sync(false)
+    // A screen left open overnight can pick up the new day. Never replace a
+    // selected routine, an unconfirmed effort or an active wrist session.
+    val canRollOver = calendarDate != today && !syncing && mayFollowCoach()
+    LaunchedEffect(calendarDate, canRollOver) {
+        if (canRollOver && mayFollowCoach()) today = calendarDate
+    }
+    // A refresh started from Options may complete before the sheet closes
+    // or while BLE is still establishing the idle baseline.
+    val applyRefresh = (state.owner.today != today || ownerRefreshPending) && mayFollowCoach()
+    LaunchedEffect(coach, applyRefresh) {
+        if (applyRefresh && mayFollowCoach()) {
+            refreshOwner()
+            ownerRefreshPending = false
         }
+    }
+    LaunchedEffect(coach) {
+        if (coach.paired) sync(false)
     }
 
     fun save(rir: String) {
@@ -118,19 +135,28 @@ internal fun P1TrainingScreen(
         viewModel.viewModelScope.launch {
             try {
                 if (!guest) {
+                    val receipt = turn.projected(entry)
                     log.submit(draft).await().getOrThrow()
-                    coach.record(turn.log.copy(sets = turn.log.sets + entry))
+                    coach.record(receipt, turn.day.takeIf { turn.routine == null })
                 }
                 turn.append(entry)
                 state.review = null
                 state.pending = null
-                if (!guest) syncRevision++
+                if (!guest && watch && turn.finished) endP1LiveActivity()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
                 // Keep the original session and set ids for a retry.
+                return@launch
             } finally {
                 state.saving = false
+            }
+            // A locked screen may not recompose. Flush the durable receipt
+            // directly after the local commit without blocking the next set.
+            if (!guest && coach.paired) {
+                waiting = true
+                result = coach.sync()
+                waiting = coach.waiting
             }
         }
     }
@@ -229,7 +255,8 @@ internal fun P1TrainingScreen(
     val wristExercise = next?.exercise ?: free
     val labels = P1WristLabels(free, stringResource(Res.string.weight_kg_per_cable),
         stringResource(Res.string.p1_watch_hint), stringResource(Res.string.p1_check_title),
-        stringResource(Res.string.p1_stop_warning))
+        stringResource(Res.string.p1_stop_warning),
+        manualLoad = stringResource(Res.string.p1_day_manual_load))
     val wristTarget = labels.target(owner)
     BindP1Wrist(wrist, watch, labels, { viewModel.isRoutineResumeProfileCurrent(originalProfile) }, ::save)
     DisposableEffect(Unit) { onDispose { endP1LiveActivity() } }
@@ -262,18 +289,21 @@ internal fun P1TrainingScreen(
         epoch++
     }, onSave = ::save, onFinish = {
         if (!wrist.inFlight && state.changeable && !state.guestTurn && owner.index > 0) {
-            coach.record(owner.log.copy(complete = true))
-            if (coach.paired) viewModel.viewModelScope.launch { coach.sync() }
+            if (!owner.log.complete && viewModel.isRoutineResumeProfileCurrent(originalProfile)) {
+                coach.record(owner.log.copy(complete = true), owner.day.takeIf { owner.routine == null })
+                if (coach.paired) viewModel.viewModelScope.launch { coach.sync() }
+            }
             onDismiss()
         }
     }) {
         P1DailyOptions(
-            state, coach, result, syncing, ::sync, watch, {
+            state, coach, result, syncing, waiting, ::sync, watch, {
                 watch = it
                 prefs.putBoolean(activityKey, it)
             }, routines.filter { it.profileId == originalProfile }, { routine, day ->
                 if (state.changeable && owner.index == 0 && !state.guestTurn) {
                     followCoach = false
+                    ownerRefreshPending = false
                     state.owner = P1Turn(today, free, rest, routine, day, coach.latest())
                     state.menu = false
                 }

@@ -37,7 +37,7 @@ jobs:
     runs-on: ${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 150
     env:
-      P1_BUILD: '2025122922'
+      P1_BUILD: '2025122923'
       P1_BUNDLE: com.devil.phoenixproject.p1diagnostics
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

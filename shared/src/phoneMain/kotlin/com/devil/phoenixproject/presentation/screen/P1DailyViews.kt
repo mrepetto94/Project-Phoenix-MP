@@ -23,10 +23,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.devil.phoenixproject.data.ble.InnodigymP1DiagnosticResult
+import com.devil.phoenixproject.data.ble.InnodigymP1Mode
 import com.devil.phoenixproject.domain.model.Routine
 import com.devil.phoenixproject.domain.model.currentTimeMillis
+import com.devil.phoenixproject.presentation.components.PhoenixActionShape
 import com.devil.phoenixproject.presentation.components.PhoenixButton
 import com.devil.phoenixproject.presentation.components.PhoenixButtonStyle
+import com.devil.phoenixproject.presentation.util.isCompactAccessibilityLayout
+import com.devil.phoenixproject.ui.theme.Spacing
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
@@ -80,6 +84,125 @@ private fun Action(text: String, enabled: Boolean = true, primary: Boolean = fal
 }
 
 @Composable
+private fun Detail(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun QuietAction(label: String, enabled: Boolean = true, click: () -> Unit) {
+    TextButton(click, Modifier.fillMaxWidth().heightIn(min = Spacing.huge), enabled = enabled) {
+        Text(label, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun SetHeading(turn: P1Turn, preview: Boolean = false, resting: Boolean = false) {
+    val next = turn.next
+    val number = turn.index + 1
+    val order = when {
+        resting -> stringResource(Res.string.p1_day_next) +
+            turn.day?.let { " · $number/${it.sets.size}" }.orEmpty()
+        turn.day != null -> stringResource(Res.string.hud_set_of, number, turn.day.sets.size)
+        else -> stringResource(Res.string.set_ready_set_numbered, number)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        Detail(listOfNotNull(order,
+            if (next?.warmup == true) stringResource(Res.string.hrm_phase_warmup) else null,
+            if (next?.bodyweight == true) stringResource(Res.string.label_bodyweight) else null,
+        ).joinToString(" · "))
+        Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
+        if (preview && next != null) {
+            if (next.setup.isNotBlank()) Detail(next.setup)
+            val target = listOfNotNull(
+                next.kg?.let { "$it " + stringResource(Res.string.weight_kg_per_cable) },
+                next.reps?.let { stringResource(Res.string.analytics_pr_reps, it) },
+                next.rir?.let { "RIR $it" },
+            )
+            if (target.isNotEmpty()) Caption(
+                (listOf(stringResource(Res.string.exercise_edit_target)) + target).joinToString(" · ")
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetReceipt(turn: P1Turn, guest: Boolean) {
+    val last = turn.log.sets.lastOrNull() ?: return
+    val summary = listOfNotNull(
+        last.exercise.takeIf { it != turn.next?.exercise },
+        last.kg?.let { "$it " + stringResource(Res.string.weight_kg_per_cable) },
+        stringResource(Res.string.analytics_pr_reps, last.reps),
+        last.rir?.let { "RIR $it" },
+    )
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        liveRegion = LiveRegionMode.Polite
+    }, verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        Text(
+            stringResource(if (guest) Res.string.p1_day_guest_sets else Res.string.p1_saved_sets, turn.index),
+            Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary,
+        )
+        Detail(summary.joinToString(" · "))
+    }
+}
+
+@Composable
+private fun DailyRest(turn: P1Turn, left: Int) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        Caption(stringResource(Res.string.p1_rest))
+        WorkoutMetric(formatRestTime(left), color = MaterialTheme.colorScheme.primary)
+        val more = stringResource(Res.string.p1_more_rest)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+            TextButton({ turn.until += 15_000 }, Modifier.weight(1f).heightIn(min = Spacing.huge)
+                .semantics { contentDescription = more }) { Text("+15 s") }
+            TextButton({ turn.until = 0L }, Modifier.weight(1f).heightIn(min = Spacing.huge)) {
+                Text(stringResource(Res.string.rest_skip), textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MachineLoad(state: P1DailyState, wrist: P1Wrist?, resting: Boolean, onControl: () -> Unit) {
+    val data = state.load
+    val prescribed = state.turn.next?.kg
+    val mismatch = data == null || (prescribed != null && prescribed != data.kg)
+    // Only a current symmetrical readback occupies the large numeric slot.
+    // During recovery the clock owns it, and the target stays labelled.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+        if (data != null && !resting) {
+            Detail(stringResource(Res.string.p1_day_machine))
+            WorkoutMetric(data.kg.toString())
+            Caption(stringResource(Res.string.weight_kg_per_cable) + " · " + data.mode.label())
+        } else if (data != null) {
+            Detail(stringResource(Res.string.p1_reported_load, data.kg, data.mode.label()))
+        }
+        if (mismatch) Caption(stringResource(Res.string.p1_day_mismatch), true)
+    }
+    if (resting) return
+    if (wrist != null && !wrist.targetSupported) {
+        Detail(stringResource(Res.string.p1_day_manual_load))
+    } else if (wrist?.armed == true) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+            Caption(stringResource(wrist.guide.title))
+            when {
+                data == null -> Unit
+                data.mode != InnodigymP1Mode.Standard || data.kg !in 2..10 ->
+                    Detail(stringResource(Res.string.p1_watch_intro))
+                wrist.guide != P1WatchGuide.Native || mismatch -> Detail(stringResource(wrist.guide.hint))
+                else -> Unit
+            }
+        }
+    } else if (wrist != null && state.guestName.isEmpty()) {
+        if (wrist.guide == P1WatchGuide.LiveActivity) Detail(stringResource(Res.string.p1_watch_live))
+        Action(stringResource(Res.string.p1_watch_enable), primary = true, click = onControl)
+    } else {
+        Detail(stringResource(Res.string.p1_day_device))
+    }
+}
+
+@Composable
 internal fun P1DailyPanel(
     state: P1DailyState, onDismiss: () -> Unit, onRetry: () -> Unit, onSave: (String) -> Unit,
     onFinish: () -> Unit, wrist: P1Wrist? = null, onControl: () -> Unit = {},
@@ -97,11 +220,13 @@ internal fun P1DailyPanel(
     val moving = wrist?.stopAvailable == true
     val canClose = !busy && !state.saving && active == null && !state.uncertain && review == null
     var now by remember { mutableLongStateOf(currentTimeMillis()) }
-    LaunchedEffect(turn.until, other.until) {
+    val restEnd = if (turn.finished) 0L else turn.until
+    val otherEnd = if (otherName.isEmpty() || other.finished) 0L else other.until
+    LaunchedEffect(restEnd, otherEnd) {
         do {
             now = currentTimeMillis()
             delay(400)
-        } while (now < maxOf(turn.until, other.until))
+        } while (now < maxOf(restEnd, otherEnd))
     }
     val left = turn.remaining(now)
     val page = when {
@@ -129,7 +254,7 @@ internal fun P1DailyPanel(
             if (state.changeable && wrist?.inFlight != true) state.menu = true
         }) else null,
         chooseLabel = stringResource(Res.string.p1_day_setting),
-        page = page, linked = state.linked && !menu, allowDismiss = canClose,
+        page = if (state.guestTurn) "guest-$page" else page, linked = state.linked && !menu, allowDismiss = canClose,
     ) {
         when (page) {
             "lost" -> {
@@ -158,87 +283,64 @@ internal fun P1DailyPanel(
                 if (state.linked) Caption(stringResource(Res.string.p1_stop_warning))
             }
             "active" -> {
-                Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
-                Caption(stringResource(Res.string.p1_running))
-                WorkoutMetric(active?.reps?.toString() ?: "–")
+                SetHeading(turn)
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
+                    Caption(stringResource(Res.string.p1_running))
+                    WorkoutMetric(active?.reps?.toString() ?: "–")
+                    Detail(stringResource(Res.string.label_reps))
+                }
                 active?.load?.let { Caption(stringResource(Res.string.p1_reported_load, it.kg, it.mode.label())) }
                 Caption(stringResource(if (moving) Res.string.p1_stop_warning else Res.string.p1_day_device))
             }
             "confirm" -> {
-                Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
+                SetHeading(turn)
                 DailyCheck(state, requireNotNull(review), onSave)
             }
             else -> {
-                val data = state.load
+                val resting = page == "rest"
                 if (state.missed) Caption(stringResource(Res.string.p1_day_skipped), true)
-                if (left > 0 && !turn.finished) {
-                    Caption(stringResource(Res.string.p1_rest))
-                    WorkoutMetric(formatRestTime(left), color = MaterialTheme.colorScheme.primary)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton({ turn.until += 15_000 }, Modifier.semantics {
-                            contentDescription = "+15 s"
-                        }) { Text("+15 s") }
-                        TextButton({ turn.until = 0L }) { Text(stringResource(Res.string.rest_skip)) }
+                if (turn.finished) {
+                    Title(stringResource(Res.string.rest_workout_complete))
+                    SetReceipt(turn, state.guestTurn)
+                } else {
+                    if (resting) {
+                        SetReceipt(turn, state.guestTurn)
+                        DailyRest(turn, left)
                     }
-                }
-                if (!turn.finished) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        turn.day?.let {
-                            Caption(stringResource(Res.string.p1_day_next) + "  ${turn.index + 1}/${it.sets.size}")
-                        }
-                        Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
-                        if (!next?.setup.isNullOrBlank()) Caption(next!!.setup)
-                        val goal = listOfNotNull(
-                            next?.kg?.let { "$it " + stringResource(Res.string.weight_kg_per_cable) },
-                            next?.reps?.let { "× $it" }, next?.rir?.let { "RIR $it" }
-                        ).joinToString(" · ")
-                        if (goal.isNotBlank()) Caption(goal)
-                    }
+                    SetHeading(turn, preview = true, resting = resting)
                     if (!state.manual && next?.bodyweight != true) {
-                        if (next?.kg == null && left == 0 && data != null) {
-                            WorkoutMetric(data.kg.toString())
-                            Caption(stringResource(Res.string.weight_kg_per_cable) + " · " + data.mode.label())
-                        } else if (data != null) {
-                            Caption(stringResource(Res.string.p1_reported_load, data.kg, data.mode.label()))
-                        }
-                        if (data == null || next?.kg != null && next.kg != data.kg)
-                            Caption(stringResource(Res.string.p1_day_mismatch), true)
-                        if (wrist?.armed == true) {
-                            Caption(stringResource(wrist.guide.title))
-                            if (data?.mode != com.devil.phoenixproject.data.ble.InnodigymP1Mode.Standard ||
-                                data.kg !in 2..10) Caption(stringResource(Res.string.p1_watch_intro))
-                            else Caption(stringResource(wrist.guide.hint))
-                        } else {
-                            Caption(stringResource(Res.string.p1_day_device))
-                            if (wrist != null && state.guestName.isEmpty() && left == 0) {
-                                Action(stringResource(Res.string.p1_watch_enable), click = onControl)
-                            }
-                        }
+                        MachineLoad(state, wrist, resting, onControl)
                     }
+                    if (!resting) SetReceipt(turn, state.guestTurn)
                 }
-                if (turn.index > 0) {
-                    val last = turn.log.sets.last()
-                    Caption(listOfNotNull(stringResource(Res.string.p1_saved_sets, turn.index),
-                        last.kg?.let { "$it kg" }, "× ${last.reps}", last.rir?.let { "RIR $it" }).joinToString(" · "))
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
                     if (otherName.isNotEmpty()) {
-                        val clock = other.remaining(now).takeIf { it > 0 }?.let { "  ·  " + formatRestTime(it) }.orEmpty()
+                        val otherRest = if (other.finished) 0 else other.remaining(now)
                         val label = if (state.guestTurn) stringResource(Res.string.p1_day_solo)
                             else stringResource(Res.string.p1_day_turn, otherName)
-                        Action(label + clock, primary = left > 0 || turn.finished) { state.swap() }
+                        val clock = if (otherRest > 0) " · " + formatRestTime(otherRest) else ""
+                        Action(label + clock, primary = (resting && otherRest == 0) || (turn.finished && state.guestTurn)) {
+                            state.swap()
+                        }
                     }
                     if (!turn.finished) {
                         val manual = state.manual || next?.bodyweight == true
-                        Action(stringResource(if (manual) Res.string.p1_day_done else Res.string.p1_log_manual),
-                            primary = manual) { state.manualEntry(currentTimeMillis()) }
+                        val record = { state.manualEntry(currentTimeMillis()) }
+                        if (manual) Action(stringResource(Res.string.p1_day_done), primary = !resting, click = record)
+                        else if (state.missed) Action(stringResource(Res.string.p1_log_manual), click = record)
+                        else QuietAction(stringResource(Res.string.p1_log_manual), click = record)
                     }
                     if (turn.index > 0 && !state.guestTurn) {
-                        if (turn.finished) Action(stringResource(Res.string.p1_day_finish), primary = true) { onFinish() }
-                        else TextButton(onFinish, Modifier.fillMaxWidth()) { Text(stringResource(Res.string.p1_day_finish)) }
+                        when {
+                            turn.finished && turn.log.complete ->
+                                Action(stringResource(Res.string.action_close), primary = true, click = onDismiss)
+                            turn.finished ->
+                                Action(stringResource(Res.string.p1_day_finish), primary = true, click = onFinish)
+                            else -> QuietAction(stringResource(Res.string.p1_day_finish), click = onFinish)
+                        }
                     }
-                    if (state.manual) TextButton(onRetry, Modifier.fillMaxWidth()) {
-                        Text(stringResource(Res.string.p1_connect_direct))
+                    if (state.manual && (!turn.finished || otherName.isNotEmpty())) {
+                        QuietAction(stringResource(Res.string.p1_connect_direct), click = onRetry)
                     }
                 }
             }
@@ -249,54 +351,88 @@ internal fun P1DailyPanel(
 @Composable
 private fun DailyCheck(state: P1DailyState, check: P1Check, onSave: (String) -> Unit) {
     val editable = state.pending == null && !state.saving
-    if (!check.bodyweight) {
-        val load = check.load
-        if (load == null) {
-            OutlinedTextField(check.weight, check::setKg, Modifier.fillMaxWidth(), enabled = editable,
-                label = { Text(stringResource(Res.string.p1_day_load)) }, singleLine = true,
+    val compact = isCompactAccessibilityLayout()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        if (!check.bodyweight) {
+            val load = check.load
+            if (load == null) {
+                OutlinedTextField(check.weight, check::setKg, Modifier.fillMaxWidth(), enabled = editable,
+                    label = { Text(stringResource(Res.string.p1_day_load)) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            } else Detail(stringResource(Res.string.p1_reported_load, load.kg, load.mode.label()))
+        }
+        val repsLabel = stringResource(Res.string.p1_actual_reps)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton({ check.setReps(((check.reps ?: 1) - 1).toString()) },
+                Modifier.size(Spacing.huge), enabled = editable && (check.reps ?: 0) > 1) {
+                Icon(Icons.Default.Remove, stringResource(Res.string.p1_remove_rep))
+            }
+            OutlinedTextField(check.count, check::setReps, Modifier.weight(1f)
+                .semantics { contentDescription = repsLabel }, enabled = editable, singleLine = true,
+                textStyle = (if (compact) MaterialTheme.typography.headlineMedium
+                    else MaterialTheme.typography.displayMedium).copy(textAlign = TextAlign.Center, fontFeatureSettings = "tnum"),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        } else Caption(stringResource(Res.string.p1_reported_load, load.kg, load.mode.label()))
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton({ check.setReps(((check.reps ?: 1) - 1).toString()) },
-            Modifier.size(54.dp), enabled = editable && (check.reps ?: 0) > 1) {
-            Icon(Icons.Default.Remove, stringResource(Res.string.p1_remove_rep))
-        }
-        OutlinedTextField(check.count, check::setReps, Modifier.weight(1f), enabled = editable,
-            label = { Text(stringResource(Res.string.p1_actual_reps)) }, singleLine = true,
-            textStyle = MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        FilledTonalIconButton({ check.setReps(((check.reps ?: 0) + 1).toString()) },
-            Modifier.size(54.dp), enabled = editable && (check.reps ?: 0) < 999) {
-            Icon(Icons.Default.Add, stringResource(Res.string.p1_add_rep))
-        }
-    }
-    if (state.saving) {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-    } else if (state.pending != null) {
-        Caption(stringResource(Res.string.p1_save_failed), true)
-        Action(stringResource(Res.string.p1_day_retry), primary = true) { onSave("") }
-    } else {
-        if (check.settling) Caption(if (check.queued != null)
-            stringResource(Res.string.p1_day_wait, check.reps ?: 0) else stringResource(Res.string.p1_wait_reps))
-        else if (check.reps == null) Caption(stringResource(Res.string.p1_enter_reps))
-        Caption(stringResource(Res.string.p1_day_rir))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("0", "1", "2", "3", "4+").forEach { option ->
-                Button({ check.choose(option)?.let(onSave) },
-                    Modifier.weight(1f).heightIn(min = 56.dp).semantics {
-                        selected = check.queued == option
-                        contentDescription = "RIR $option"
-                    }, enabled = check.ready, contentPadding = PaddingValues(0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor =
-                        if (check.queued == option) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
-                ) { Text(option, style = MaterialTheme.typography.titleLarge) }
+            FilledTonalIconButton({ check.setReps(((check.reps ?: 0) + 1).toString()) },
+                Modifier.size(Spacing.huge), enabled = editable && (check.reps ?: 0) < 999) {
+                Icon(Icons.Default.Add, stringResource(Res.string.p1_add_rep))
             }
         }
-        Action(stringResource(Res.string.p1_day_no_rir), check.ready) { check.choose("")?.let(onSave) }
-        TextButton({ state.review = null }, Modifier.fillMaxWidth(), enabled = !check.settling) {
-            Text(stringResource(Res.string.p1_day_discard))
+        val status = when {
+            state.saving -> stringResource(Res.string.p1_day_saving)
+            check.settling && check.queued != null -> stringResource(Res.string.p1_day_wait, check.reps ?: 0)
+            check.settling -> stringResource(Res.string.p1_wait_reps)
+            check.reps == null -> stringResource(Res.string.p1_enter_reps)
+            else -> repsLabel
+        }
+        Detail(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    when {
+        state.saving -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.pending != null -> {
+            Caption(stringResource(Res.string.p1_save_failed), true)
+            Action(stringResource(Res.string.p1_day_retry), primary = true) { onSave("") }
+        }
+        else -> {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                Text(stringResource(Res.string.p1_day_rir), Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                if (state.guestTurn) Detail(stringResource(Res.string.p1_day_guest_hint))
+                else if (check.ready && !check.settling) Detail(stringResource(Res.string.p1_day_rir_save))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (compact || maxWidth < 272.dp) 3 else 5
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                        for (row in listOf("0", "1", "2", "3", "4+").chunked(columns)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                                for (option in row) {
+                                    val chosen = check.queued == option
+                                    val colors = MaterialTheme.colorScheme
+                                    Button(
+                                        { check.choose(option)?.let(onSave) },
+                                        Modifier.weight(1f).heightIn(min = 56.dp).semantics {
+                                            selected = chosen
+                                            contentDescription = "RIR $option"
+                                        },
+                                        enabled = check.ready, contentPadding = PaddingValues(Spacing.extraSmall),
+                                        shape = PhoenixActionShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (chosen) colors.primary else colors.surfaceContainerHighest,
+                                            contentColor = if (chosen) colors.onPrimary else colors.primary,
+                                        ),
+                                    ) { Text(option, style = MaterialTheme.typography.titleLarge) }
+                                }
+                            }
+                        }
+                    }
+                }
+                val noRir = check.queued == ""
+                Action(stringResource(Res.string.p1_day_no_rir), check.ready, primary = noRir) {
+                    check.choose("")?.let(onSave)
+                }
+                QuietAction(stringResource(Res.string.p1_day_discard), enabled = !check.settling) {
+                    state.review = null
+                }
+            }
         }
     }
 }
@@ -304,7 +440,7 @@ private fun DailyCheck(state: P1DailyState, check: P1Check, onSave: (String) -> 
 @Suppress("DEPRECATION")
 @Composable
 internal fun P1DailyOptions(
-    state: P1DailyState, coach: P1Coach, sync: P1Sync?, syncing: Boolean, refresh: (Boolean) -> Unit,
+    state: P1DailyState, coach: P1Coach, sync: P1Sync?, syncing: Boolean, waiting: Boolean, refresh: (Boolean) -> Unit,
     watch: Boolean, setWatch: (Boolean) -> Unit, routines: List<Routine>,
     choose: (Routine?, P1Day?) -> Unit, remote: () -> Unit,
     wrist: P1Wrist, onControl: () -> Unit,
@@ -330,8 +466,9 @@ internal fun P1DailyOptions(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 sync is P1Sync.Pair -> Caption(stringResource(Res.string.p1_day_pending) + "  " + sync.code)
+                coach.paired && waiting -> Caption(stringResource(Res.string.p1_day_offline))
                 sync == P1Sync.Failed || sync == P1Sync.Offline ->
-                    Caption(stringResource(if (coach.waiting) Res.string.p1_day_offline else Res.string.p1_day_error), true)
+                    Caption(stringResource(Res.string.p1_day_error), true)
                 active -> Caption(stringResource(Res.string.p1_day_synced))
             }
             Action(stringResource(if (active) Res.string.p1_day_refresh else Res.string.p1_day_connect),
@@ -343,21 +480,24 @@ internal fun P1DailyOptions(
         Text(stringResource(Res.string.p1_day_live), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(watch, setWatch)
     }
-    if (watch && wrist.status.isNotEmpty() && !state.manual && state.guestName.isEmpty() &&
+    if (watch && wrist.targetSupported && wrist.status.isNotEmpty() && !state.manual && state.guestName.isEmpty() &&
         !state.turn.finished && state.turn.next?.bodyweight != true) {
         Action(stringResource(Res.string.p1_watch_enable), click = onControl)
         Caption(stringResource(Res.string.p1_watch_intro))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(guestName, { guestName = it.take(24) }, Modifier.fillMaxWidth(),
-            label = { Text(stringResource(Res.string.p1_day_guest_name)) },
-            enabled = state.guest.index == 0, singleLine = true)
-        Action(stringResource(Res.string.p1_day_duo)) {
-            state.guestName = guestName.trim().ifBlank { guest }
-            state.menu = false
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        if (state.guest.index == 0) {
+            OutlinedTextField(guestName, { guestName = it.take(24) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(Res.string.p1_day_guest_name)) }, singleLine = true)
+            Action(stringResource(Res.string.p1_day_duo)) {
+                state.guestName = guestName.trim().ifBlank { guest }
+                state.menu = false
+            }
+        } else {
+            Action(stringResource(Res.string.p1_day_turn, state.guestName)) { state.swap() }
         }
-        Caption(stringResource(Res.string.p1_day_guest_hint))
-        if (watch) Caption(stringResource(Res.string.p1_day_watch_hint))
+        Detail(stringResource(Res.string.p1_day_guest_hint))
+        if (watch && !state.owner.finished) Detail(stringResource(Res.string.p1_day_watch_hint))
     }
     if (state.owner.index == 0) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

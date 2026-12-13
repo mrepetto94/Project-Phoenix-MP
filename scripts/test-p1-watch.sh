@@ -45,10 +45,16 @@ final class WCSession {
     }
 }
 struct WKInterfaceDevice {
-    enum Haptic { case notification }
+    enum Haptic { case notification, success }
     static func current() -> Self { Self() }
     static var notifications = 0
-    func play(_ kind: Haptic) { Self.notifications += 1 }
+    static var successes = 0
+    func play(_ kind: Haptic) {
+        switch kind {
+        case .notification: Self.notifications += 1
+        case .success: Self.successes += 1
+        }
+    }
 }
 SWIFT
     # Keep P1Snapshot and P1Link verbatim. Replace only their framework imports.
@@ -66,7 +72,7 @@ enum Simulation {
     }
     static func snapshot(_ token: String, kg: String = "8", phase: String = "idle",
                          start: Bool = true, accepted: String = "1") -> Fields {
-        ["token": token, "heartbeat": "pulse-" + token, "armed": "1", "phase": phase, "kg": kg,
+        ["token": token, "heartbeat": "pulse-" + token, "armed": "1", "preflight": "0", "phase": phase, "kg": kg,
          "min": "2", "max": "10", "canLoad": phase == "idle" ? "1" : "0",
          "canStart": start && phase == "idle" ? "1" : "0",
          "canStop": phase == "active" ? "1" : "0",
@@ -142,6 +148,131 @@ enum Simulation {
         await settle()
         check(!link.canStop && !link.state.allows("checkStart"), "Trial privilege after arming")
         print("PASS • separate preparation, intentional trial, immediate Stop and active cue")
+    }
+
+    static func weightFeedback(_ link: P1Link) async {
+        let initial = WKInterfaceDevice.successes
+        let busy = snapshot("loading", kg: "2", phase: "busy")
+        let measured = snapshot("measured")
+        await sync(link, snapshot("before-weight", kg: "2"))
+        link.tick()
+        let reading = last("sync")
+        link.perform("load", token: "before-weight", kg: 8)
+        let changing = last("load")
+        check(link.requestedKg == 8 && link.pollMilliseconds == 250, "Missing pending weight")
+        reading.reply(measured)
+        await settle()
+        check(link.pending == "load" && link.state.kg == 2, "Late read superseded a quick press")
+        changing.reply(busy)
+        await settle()
+        check(WKInterfaceDevice.successes == initial && link.requestedKg == 8, "Receipt is not telemetry")
+        await sync(link, measured)
+        check(link.requestedKg == nil && WKInterfaceDevice.successes == initial + 1, "Missing measured weight cue")
+        await sync(link, measured)
+        await sync(link, snapshot("manual", kg: "10"))
+        check(WKInterfaceDevice.successes == initial + 1, "Repeated or unrelated weight cue")
+
+        var revoked = measured
+        revoked["canLoad"] = "0"
+        var differentSet = measured
+        differentSet["target"] = "other"
+        var stalePulse = measured
+        stalePulse["heartbeat"] = busy["heartbeat"]
+        let denied = snapshot("loading", kg: "2", phase: "busy", accepted: "0")
+        for (receipt, reading) in [(busy, revoked), (busy, differentSet), (busy, stalePulse),
+                                   (busy, snapshot("wrong", kg: "7")), (denied, measured),
+                                   (measured, measured), (busy, snapshot("before-weight"))] {
+            await sync(link, snapshot("before-weight", kg: "2"))
+            link.perform("load", token: "before-weight", kg: 8)
+            last("load").reply(receipt)
+            await settle()
+            await sync(link, reading)
+            check(link.requestedKg == nil && WKInterfaceDevice.successes == initial + 1, "False weight cue")
+        }
+        await sync(link, snapshot("before-weight", kg: "2"))
+        link.perform("load", token: "before-weight", kg: 8)
+        last("load").reply(busy)
+        await settle()
+        link.foreground(false)
+        link.foreground(true)
+        last("sync").reply(measured)
+        await settle()
+        check(link.requestedKg == nil && WKInterfaceDevice.successes == initial + 1, "Cue survived wrist down")
+        print("PASS • quick load overtakes sync, one haptic only for a fresh matching measurement")
+    }
+
+    static func reviewAndRest(_ link: P1Link) async {
+        await sync(link, snapshot("still-moving", phase: "active"))
+        link.perform("stop", token: "still-moving")
+        last("stop").reply(snapshot("releasing", phase: "active"))
+        await settle()
+        check(link.awaitingRelease && link.canStop, "Receipt hid Stop during release")
+        link.perform("stop", token: "releasing")
+        check(last("stop").fields["token"] == "releasing", "Stop unavailable while releasing")
+        var review = snapshot("review", phase: "review")
+        review["canSave"] = "0"
+        last("stop").reply(review)
+        await settle()
+        check(!link.awaitingRelease && !link.canStop, "Release pending after review")
+        let settling = radio.sent.count
+        link.perform("save", token: "review", reps: 10, rir: "2")
+        check(radio.sent.count == settling, "Save before settling")
+        await sync(link, snapshot("settled", phase: "review"))
+        let ready = radio.sent.count
+        link.perform("save", token: "settled", reps: 0)
+        link.perform("save", token: "settled", reps: 10, rir: "5")
+        check(radio.sent.count == ready, "Invalid review")
+        link.perform("save", token: "settled", reps: 10, rir: "4+")
+        link.perform("save", token: "settled", reps: 12)
+        let save = last("save")
+        check(radio.sent.count == ready + 1 && save.fields["reps"] == "10" &&
+            save.fields["rir"] == "4+" && link.pending == "save", "Lost or duplicate review")
+        var rest = snapshot("rest", phase: "rest")
+        rest["restEnd"] = String(Int64(Date.now.timeIntervalSince1970 * 1000) + 60_000)
+        save.reply(snapshot("saving", phase: "busy"))
+        await settle()
+        check(link.saving && link.pending == nil, "Shown as saved on receipt")
+        await sync(link, rest)
+        check(!link.saving && link.state.rest > 0, "Saving still shown during recovery")
+        let before = WKInterfaceDevice.notifications
+        let beforeSkip = radio.sent.count
+        link.perform("skip", token: "rest")
+        check(radio.sent.count == beforeSkip + 1 && link.pending == "skip", "Missing first skip")
+        link.perform("skip", token: "rest")
+        check(radio.sent.count == beforeSkip + 1 && link.pending == "skip", "Duplicate skip")
+        last("skip").reply(snapshot("ready-again"))
+        await settle()
+        check(WKInterfaceDevice.notifications == before && link.state.phase == "idle", "Cue after skip")
+        print("PASS • review permissions, rep correction, one-tap RIR, recovery and skip")
+    }
+
+    static func retryDraft(_ link: P1Link) async {
+        let before = radio.sent.count
+        link.perform("retrySave", token: link.state.token)
+        check(radio.sent.count == before, "Retry offered outside failed save")
+        let failed = snapshot("draft", phase: "retrySave")
+        await sync(link, failed)
+        let ready = radio.sent.count
+        link.perform("save", token: "draft", reps: 8)
+        link.perform("retrySave", token: "older")
+        link.perform("retrySave", token: "draft", reps: 8)
+        check(radio.sent.count == ready, "Replaced or stale draft")
+        link.perform("retrySave", token: "draft")
+        link.perform("retrySave", token: "draft")
+        let retry = last("retrySave")
+        check(radio.sent.count == ready + 1 && retry.fields.count == 4 && link.saving, "Duplicate or modified retry")
+        retry.reply(snapshot("writing", phase: "busy"))
+        await settle()
+        check(link.saving && link.state.phase == "busy", "Receipt prematurely completed retry")
+        await sync(link, snapshot("draft-again", phase: "retrySave"))
+        check(!link.saving && link.state.allows("retrySave"), "Lost retry after write failure")
+        let second = radio.sent.count
+        link.perform("retrySave", token: "draft-again")
+        last("retrySave").reply(snapshot("saved", phase: "done"))
+        await settle()
+        link.perform("retrySave", token: "saved")
+        check(radio.sent.count == second + 1 && !link.saving && link.state.phase == "done", "Replayed saved draft")
+        print("PASS • explicit draft retry, receipt, repeat failure and confirmed completion")
     }
 
     static func run() async {
@@ -244,6 +375,9 @@ enum Simulation {
         link.perform("load", token: "phone", kg: 8)
         check(link.state.online && radio.sent.count == during, "Repeated activation or premature load")
         await verification(link)
+        await weightFeedback(link)
+        await reviewAndRest(link)
+        await retryDraft(link)
         await sync(link, snapshot("active-again", phase: "active"))
         link.perform("stop", token: "active-again")
         last("stop").fail(NSError(domain: "FakeConnectionLoss", code: 1))

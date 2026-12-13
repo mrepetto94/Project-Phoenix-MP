@@ -149,6 +149,11 @@
     <string name="progress_more_charts">Meer grafieken</string>
     <string name="p1_choose_trainer">Kies je toestel</string>
     <string name="p1_other_trainer">Ander toestel</string>
+    <string name="p1_day_manual_load">Stel het gewicht in op de P1 Max</string>
+    <string name="p1_day_saving">Opslaan…</string>
+    <string name="p1_day_rir_save">Tik op een getal om op te slaan</string>
+    <string name="p1_day_guest_sets">Gastsets · %1$d</string>
+    <string name="p1_day_machine">Op de P1 Max</string>
     <string name="p1_day_guest">Gast</string>
     <string name="p1_day_me">Ik</string>
     <string name="p1_day_turn">Wissel naar %1$s</string>
