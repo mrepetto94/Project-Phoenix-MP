@@ -71,7 +71,6 @@ class AssessmentEntryNavigationTest {
             })
         }
         rule.setContent {
-            // Home's fire particles continuously request frames; navigation is not an animation test.
             CompositionLocalProvider(LocalPlatformAccessibilitySettings provides PlatformAccessibilitySettings(reduceMotion = true)) {
                 MaterialTheme {
                     nav = rememberNavController()
@@ -86,7 +85,7 @@ class AssessmentEntryNavigationTest {
     @After fun tearDown() { fixture.close(); stopKoin() }
 
     @Test fun homeReadySwitchAndBackReturnToHome() {
-        val shortcut = rule.onNodeWithContentDescription("Open Strength Assessment picker")
+        val shortcut = revealHomeAssessment()
         rule.runOnIdle { fixture.fakeUserProfileRepository.emitSwitchingForTest("athlete-b") }
         shortcut.assertIsNotEnabled()
         rule.runOnIdle { fixture.fakeUserProfileRepository.setActiveProfileForTest("athlete-b") }
@@ -97,13 +96,13 @@ class AssessmentEntryNavigationTest {
     }
 
     @Test fun homePickerInvalidatesOnSwitchAndCanReopenForNewOwner() {
-        rule.onNodeWithContentDescription("Open Strength Assessment picker").performClick()
+        revealHomeAssessment().performClick()
         assertPickerOwner("athlete-a")
         rule.runOnIdle { fixture.fakeUserProfileRepository.emitSwitchingForTest("athlete-b") }
         rule.waitForIdle()
         assertEquals(NavigationRoutes.Home.route, currentRoute())
         rule.runOnIdle { fixture.fakeUserProfileRepository.setActiveProfileForTest("athlete-b") }
-        rule.onNodeWithContentDescription("Open Strength Assessment picker").performClick()
+        revealHomeAssessment().performClick()
         assertPickerOwner("athlete-b")
     }
 
@@ -126,6 +125,13 @@ class AssessmentEntryNavigationTest {
         rule.runOnIdle { fixture.fakeUserProfileRepository.setActiveProfileForTest("athlete-b") }
         openProgressPicker()
         assertPickerOwner("athlete-b")
+    }
+
+    private fun revealHomeAssessment(): androidx.compose.ui.test.SemanticsNodeInteraction {
+        val shortcut = rule.onNodeWithContentDescription("Open Strength Assessment picker")
+        shortcut.assertDoesNotExist()
+        rule.onNodeWithText("More options").performClick()
+        return shortcut.assertExists()
     }
 
     private fun openProgress() {
