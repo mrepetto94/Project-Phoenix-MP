@@ -42,6 +42,10 @@
 		<string>nl</string>
 		<string>it</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Phoenix connects to your home server to retrieve training plans and sync confirmed sets.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Project Phoenix needs Bluetooth to connect to your smart fitness machine.</string>
 	<key>NSHealthShareUsageDescription</key>

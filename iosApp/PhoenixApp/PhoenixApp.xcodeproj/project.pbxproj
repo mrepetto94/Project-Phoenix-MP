@@ -10,6 +10,9 @@
 		DFE6BDA22F31000300886589 /* ConnectIQ in Frameworks */ = {isa = PBXBuildFile; productRef = DFE6BDA12F31000200886589 /* ConnectIQ */; };
 		DFE6BD572EEDF53700886589 /* shared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DFE6BD562EEDF53700886589 /* shared.framework */; };
 		DFE6BD6E2EEDFF6E00886589 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = DFE6BD6D2EEDFF5500886589 /* libsqlite3.tbd */; };
+		27160A000000000000000001 /* P1ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27160A000000000000000005 /* P1ActivityAttributes.swift */; };
+		27160A000000000000000002 /* P1ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27160A000000000000000005 /* P1ActivityAttributes.swift */; };
+		27160A000000000000000003 /* P1Activity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27160A000000000000000006 /* P1Activity.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -17,6 +20,10 @@
 		DFE6BD472EEDF42200886589 /* PhoenixApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhoenixApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DFE6BD562EEDF53700886589 /* shared.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = shared.framework; path = ../../shared/build/bin/iosArm64/xcodeFramework/shared.framework; sourceTree = "<group>"; };
 		DFE6BD6D2EEDFF5500886589 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		27160A000000000000000004 /* P1Activity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = P1Activity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		27160A000000000000000005 /* P1ActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P1ActivityAttributes.swift; sourceTree = "<group>"; };
+		27160A000000000000000006 /* P1Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P1Activity.swift; sourceTree = "<group>"; };
+		27160A000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -51,6 +58,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		27160A000000000000000010 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -59,6 +73,7 @@
 			children = (
 				7BD2BAB62F8C1299004FCE77 /* SupabaseBase.xcconfig */,
 				DFE6BD492EEDF42200886589 /* PhoenixApp */,
+				27160A000000000000000008 /* P1Activity */,
 				DFE6BD552EEDF53700886589 /* Frameworks */,
 				DFE6BD482EEDF42200886589 /* Products */,
 			);
@@ -68,6 +83,7 @@
 			isa = PBXGroup;
 			children = (
 				DFE6BD472EEDF42200886589 /* PhoenixApp.app */,
+				27160A000000000000000004 /* P1Activity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -79,6 +95,16 @@
 				DFE6BD562EEDF53700886589 /* shared.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		27160A000000000000000008 /* P1Activity */ = {
+			isa = PBXGroup;
+			children = (
+				27160A000000000000000005 /* P1ActivityAttributes.swift */,
+				27160A000000000000000006 /* P1Activity.swift */,
+				27160A000000000000000007 /* Info.plist */,
+			);
+			path = P1Activity;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -108,6 +134,23 @@
 			productName = PhoenixApp;
 			productReference = DFE6BD472EEDF42200886589 /* PhoenixApp.app */;
 			productType = "com.apple.product-type.application";
+		};
+		27160A000000000000000012 /* P1Activity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 27160A000000000000000013 /* Build configuration list for PBXNativeTarget "P1Activity" */;
+			buildPhases = (
+				27160A000000000000000009 /* Sources */,
+				27160A000000000000000010 /* Frameworks */,
+				27160A000000000000000011 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = P1Activity;
+			productName = P1Activity;
+			productReference = 27160A000000000000000004 /* P1Activity.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -148,12 +191,20 @@
 			projectRoot = "";
 			targets = (
 				DFE6BD462EEDF42200886589 /* PhoenixApp */,
+				27160A000000000000000012 /* P1Activity */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		DFE6BD452EEDF42200886589 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		27160A000000000000000011 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -202,6 +253,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27160A000000000000000001 /* P1ActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		27160A000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				27160A000000000000000002 /* P1ActivityAttributes.swift in Sources */,
+				27160A000000000000000003 /* P1Activity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -266,6 +327,7 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
+				PHOENIX_APP_BUNDLE_ID = com.devil.phoenixproject.projectphoenix;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
@@ -324,6 +386,7 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
+				PHOENIX_APP_BUNDLE_ID = com.devil.phoenixproject.projectphoenix;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -356,7 +419,7 @@
 				);
 				MARKETING_VERSION = 1.1.4;
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.devil.phoenixproject.projectphoenix;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PHOENIX_APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -394,13 +457,59 @@
 				);
 				MARKETING_VERSION = 1.1.4;
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.devil.phoenixproject.projectphoenix;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PHOENIX_APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		27160A000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2025122901;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = P1Activity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PHOENIX_APP_BUNDLE_ID).P1Activity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		27160A000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2025122901;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = P1Activity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PHOENIX_APP_BUNDLE_ID).P1Activity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -442,6 +551,15 @@
 			buildConfigurations = (
 				DFE6BD532EEDF42300886589 /* Debug */,
 				DFE6BD542EEDF42300886589 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		27160A000000000000000013 /* Build configuration list for PBXNativeTarget "P1Activity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				27160A000000000000000014 /* Debug */,
+				27160A000000000000000015 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

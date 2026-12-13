@@ -28,6 +28,10 @@ struct PhoenixAppEntry: App {
             logger.error("Koin initialization failed: \(failure)")
         }
 
+        if #available(iOS 18.0, *) {
+            P1LiveActivityBridge.shared.install()
+        }
+
         // Garmin watch-button controls (issue #1391): register the DEDICATED Garmin
         // callback scheme and the Connect IQ bridge. This scheme is kept strictly
         // separate from the OAuth scheme (`com.devil.phoenixproject`, registered in

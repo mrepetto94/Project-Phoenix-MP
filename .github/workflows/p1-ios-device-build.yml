@@ -106,21 +106,26 @@ jobs:
           CONFIG
           xcodebuild build \
             -project iosApp/PhoenixApp/PhoenixApp.xcodeproj \
-            -scheme PhoenixApp \
+            -scheme PhoenixP1 \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/phoenix-derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            PRODUCT_BUNDLE_IDENTIFIER=com.devil.phoenixproject.p1diagnostics
+            PHOENIX_APP_BUNDLE_ID=com.devil.phoenixproject.p1diagnostics CURRENT_PROJECT_VERSION=2025122916
           app="$RUNNER_TEMP/phoenix-derived/Build/Products/Release-iphoneos/PhoenixApp.app"
           test -s "$app/PhoenixApp"
+          activity="$RUNNER_TEMP/phoenix-derived/Build/Products/Release-iphoneos/P1Activity.appex"
+          test -s "$activity/P1Activity"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$activity/Info.plist")" = com.devil.phoenixproject.p1diagnostics.P1Activity
+          mkdir -p "$app/PlugIns"
+          ditto "$activity" "$app/PlugIns/P1Activity.appex"
           test -d "$app/compose-resources/composeResources"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Phoenix P1 Test' "$app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.devil.phoenixproject.p1diagnostics
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122915' "$packaged_app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122916' "$packaged_app/Info.plist"
           chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact
