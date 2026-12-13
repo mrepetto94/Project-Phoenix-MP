@@ -8,6 +8,10 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -97,9 +101,13 @@ class FirstRunScreensRenderTest {
     private fun splash(themeMode: ThemeMode, name: String, fontScale: Float = 1f) {
         rule.mainClock.autoAdvance = false
         rule.setScreen(themeMode, fontScale) { SplashScreen() }
-        rule.mainClock.advanceTimeBy(3_000)
-        rule.onNodeWithText("PROJECT PHOENIX").assertIsDisplayed()
-        rule.onNodeWithText("RISE FROM THE ASHES").assertIsDisplayed()
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithContentDescription("Phoenix logo")
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(106.dp)
+            .assertHeightIsEqualTo(106.dp)
+        rule.onNodeWithText("PROJECT PHOENIX").assertDoesNotExist()
+        rule.onNodeWithText("RISE FROM THE ASHES").assertDoesNotExist()
         rule.saveScreen(name)
     }
 

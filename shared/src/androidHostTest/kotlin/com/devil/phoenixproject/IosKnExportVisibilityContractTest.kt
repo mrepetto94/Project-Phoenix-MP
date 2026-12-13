@@ -12,7 +12,8 @@ import kotlin.test.fail
  * Swift calls [com.devil.phoenixproject.di.doInitKoin], [MainViewController] and — since
  * issue #1391 — the Garmin companion-bridge seam ([GarminNativeBridge],
  * [GarminNativeBridgeEvents], [GarminBridgeDeviceInfo], [GarminCompanionBridgeRegistry];
- * see SWIFT_ENTRY_POINTS). Every other top-level iosMain / appleDarwinMain declaration is either an
+ * see SWIFT_ENTRY_POINTS). The iOS 26 host also installs a renderer for the two
+ * system-glass controls. Every other top-level iosMain / appleDarwinMain declaration is either an
  * expect/actual (visibility is fixed by the shared contract) or must be internal/private
  * so it stays out of the Kotlin/Native framework header. The sources are not compiled on
  * the host.
@@ -58,6 +59,17 @@ class IosKnExportVisibilityContractTest {
                     leaks.joinToString("\n") { "  ${it.name}: ${it.head}" },
             )
         }
+    }
+
+    @Test
+    fun nativeControlExportsAreUsedByTheSwiftHost() {
+        val host = File(findProjectRoot(), "iosApp/PhoenixApp/PhoenixApp")
+        val root = File(host, "ContentView.swift").readText()
+        val bar = File(host, "GlassRenderer.swift").readText()
+        assertTrue(root.contains("if #available(iOS 26.0, *)"))
+        assertTrue(root.contains("AppleGlass.shared.renderer = GlassRenderer()"))
+        assertTrue(bar.contains("class GlassRenderer: NSObject, AppleGlassRenderer"))
+        assertTrue(bar.contains("controls: GlassControls?"))
     }
 
     private fun topLevelDeclarations(source: String): List<Declaration> {
@@ -148,7 +160,8 @@ class IosKnExportVisibilityContractTest {
         // surface: GarminCompanionBridge.swift implements GarminNativeBridge, installs
         // itself via GarminCompanionBridgeRegistry, and reports SDK callbacks through
         // GarminNativeBridgeEvents (carrying GarminBridgeDeviceInfo). Those four are
-        // deliberately exported; everything else must stay hidden as before.
+        // deliberately exported. For native controls the only iosMain entry points
+        // are the renderer protocol and its registry. GlassControls lives in phoneMain.
         val SWIFT_ENTRY_POINTS = setOf(
             "doInitKoin",
             "MainViewController",
@@ -156,6 +169,8 @@ class IosKnExportVisibilityContractTest {
             "GarminNativeBridge",
             "GarminNativeBridgeEvents",
             "GarminCompanionBridgeRegistry",
+            "AppleGlassRenderer",
+            "AppleGlass",
         )
         val DECLARATION = Regex("""\b(class|interface|object|fun|typealias|val|var)\s+`?([A-Za-z_][A-Za-z0-9_]*)""")
         val ANNOTATION = Regex("""@[\w.]+(?:\([^()]*\))?""")
