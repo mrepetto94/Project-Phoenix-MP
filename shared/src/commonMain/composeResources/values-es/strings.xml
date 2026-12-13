@@ -145,6 +145,8 @@
     <string name="p1_free">Entrenamiento libre</string>
     <string name="p1_mark_set">Marcar serie completada</string>
     <string name="p1_needs_load">Elige una carga válida para esta serie.</string>
+    <string name="p1_temporary">Las series de la P1 Max no se guardan.</string>
+    <string name="p1_mode_availability">Solo puedes iniciar series en modo Estándar. Los demás modos solo permiten ajustes.</string>
     <string name="p1_setup_only">Solo configuración. Inicio disponible en Estándar.</string>
     <string name="p1_unverified">Recuento sin confirmar</string>
     <string name="p1_counters">Cables · %1$d / %2$d repeticiones</string>
@@ -1315,8 +1317,8 @@
     <string name="insights_workload_intensity_so_what">Si el peso máximo sube mientras baja el volumen, valora una sesión de descarga más ligera.</string>
     <string name="insights_volume_history_so_what">Aumenta el volumen de forma gradual (5–10% semanal) para evitar fatiga excesiva.</string>
     <string name="insights_mode_dist_so_what">Usa la distribución de modos para comprobar la variedad entre Echo, Old School y los modos especiales.</string>
-    <string name="insights_no_insights_title">Tu primer entrenamiento</string>
-    <string name="insights_no_insights_message">Guarda un entrenamiento para ver aquí las series, repeticiones y cargas.</string>
+    <string name="insights_no_insights_title">No hay entrenamientos registrados</string>
+    <string name="insights_no_insights_message">Importa tu historial para ver las series, repeticiones y cargas anteriores.</string>
     <string name="smart_insights_readiness_title">Preparación para entrenar</string>
     <string name="smart_insights_readiness_time">Aguda 7d vs. Crónica 28d</string>
     <string name="smart_insights_readiness_so_what">Ajusta la intensidad o prioriza la recuperación cuando baje tu preparación.</string>

@@ -229,6 +229,7 @@ import projectphoenix.shared.generated.resources.nav_training_cycle
 import projectphoenix.shared.generated.resources.nav_workout
 import projectphoenix.shared.generated.resources.p1_choose_trainer
 import projectphoenix.shared.generated.resources.p1_other_trainer
+import projectphoenix.shared.generated.resources.p1_free
 import projectphoenix.shared.generated.resources.p1_trainer_name
 import projectphoenix.shared.generated.resources.phoenix_portal
 import projectphoenix.shared.generated.resources.profile_create_failed
@@ -288,7 +289,7 @@ fun EnhancedMainScreen(
     val switcherState by profileSwitcherViewModel.uiState.collectAsState()
     val readyProfile = (activeProfileContext as? ActiveProfileContext.Ready)?.profile
     val readyProfileId = readyProfile?.id
-    val activeProfileBadgeColor = readyProfile?.let {
+    val activeProfileBadgeColor = readyProfile?.takeIf { profiles.size > 1 }?.let {
         ProfileColors[normalizedProfileColorIndex(it.colorIndex)]
     }
     val repositorySwitching = activeProfileContext is ActiveProfileContext.Switching
@@ -627,7 +628,9 @@ fun EnhancedMainScreen(
 
                                 val progress = currentRoute == NavigationRoutes.Analytics.route
                                 val profile = currentRoute == NavigationRoutes.Profile.route
-                                if (progress || profile) {
+                                val hasInsights = progress &&
+                                    viewModel.groupedWorkoutHistory.collectAsState().value.isNotEmpty()
+                                if (hasInsights || profile) {
                                     val route = if (progress) NavigationRoutes.SmartInsights else NavigationRoutes.Settings
                                     IconButton(
                                         modifier = Modifier.testTag(
@@ -647,11 +650,10 @@ fun EnhancedMainScreen(
                                     }
                                 }
                                 // Keep an active machine visible, even outside the training tab.
-                                if ((!progress && !profile) || !canChooseTrainer) {
+                                if (!shouldShowBottomBar || !canChooseTrainer) {
                                     ConnectionStatusIndicator(
                                         connectionState = connectionState,
-                                        compact = progress || profile || useCompactTopBar || screenActions != null || showBackButton ||
-                                            (currentRoute == NavigationRoutes.Home.route && canChooseTrainer),
+                                        compact = progress || profile || useCompactTopBar || screenActions != null || showBackButton,
                                         onToggleConnection = {
                                             when {
                                                 machineSafetyRecoveryInProgress -> Unit
@@ -689,9 +691,9 @@ fun EnhancedMainScreen(
                             },
                             onHomeClick = {
                                 if (currentRoute != NavigationRoutes.Home.route) {
-                                    navController.navigate(NavigationRoutes.Home.route) {
-                                        popUpTo(NavigationRoutes.Home.route) { inclusive = true }
-                                        launchSingleTop = true
+                                    // Retain the offline routine selection on the original training entry.
+                                    if (!navController.popBackStack(NavigationRoutes.Home.route, inclusive = false)) {
+                                        navController.navigate(NavigationRoutes.Home.route) { launchSingleTop = true }
                                     }
                                 }
                             },
@@ -755,6 +757,7 @@ fun EnhancedMainScreen(
 
             when (trainerDialog) {
                 TrainerDialog.CHOOSE -> TrainerChoiceDialog(
+                    p1Detail = stringResource(Res.string.p1_free),
                     onP1Max = {
                         requestedRoutine = null
                         trainerDialog = TrainerDialog.P1_MAX

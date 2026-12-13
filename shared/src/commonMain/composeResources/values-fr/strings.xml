@@ -145,6 +145,8 @@
     <string name="p1_free">Entraînement libre</string>
     <string name="p1_mark_set">Valider la série</string>
     <string name="p1_needs_load">Choisissez une charge compatible pour cette série.</string>
+    <string name="p1_temporary">Les séries sur la P1 Max ne sont pas enregistrées.</string>
+    <string name="p1_mode_availability">Seul le mode Standard permet de démarrer une série. Les autres modes servent uniquement au réglage.</string>
     <string name="p1_setup_only">Réglage seul. Démarrage disponible en mode Standard.</string>
     <string name="p1_unverified">Comptage non confirmé</string>
     <string name="p1_counters">Câbles · %1$d / %2$d répétitions</string>
@@ -1304,8 +1306,8 @@
     <string name="insights_workload_intensity_so_what">Lorsque le poids max augmente alors que le volume baisse, envisagez une séance de récupération plus légère.</string>
     <string name="insights_volume_history_so_what">Augmentez le volume progressivement (5 à 10 % par semaine) pour éviter la fatigue excessive.</string>
     <string name="insights_mode_dist_so_what">Utilisez la répartition des modes pour vérifier la variété entre Echo, Old School et les modes spécialisés.</string>
-    <string name="insights_no_insights_title">Votre premier entraînement</string>
-    <string name="insights_no_insights_message">Enregistrez un entraînement pour voir ici les séries, les répétitions et les charges.</string>
+    <string name="insights_no_insights_title">Aucun entraînement enregistré</string>
+    <string name="insights_no_insights_message">Importez votre historique pour retrouver vos séries, répétitions et charges.</string>
     <string name="smart_insights_readiness_title">Préparation à l'entraînement</string>
     <string name="smart_insights_readiness_time">Aigu 7 j vs Chronique 28 j</string>
     <string name="smart_insights_readiness_so_what">Ajustez l'intensité ou privilégiez la récupération lorsque la préparation baisse.</string>

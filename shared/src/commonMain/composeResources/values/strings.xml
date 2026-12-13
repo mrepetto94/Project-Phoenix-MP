@@ -144,6 +144,8 @@
     <string name="p1_free">Free training</string>
     <string name="p1_mark_set">Mark set done</string>
     <string name="p1_needs_load">Select a supported load for this set.</string>
+    <string name="p1_temporary">P1 Max sets are not saved.</string>
+    <string name="p1_mode_availability">Only Standard can start a set. Other modes are for setup only.</string>
     <string name="p1_setup_only">Setup only. Starting is available in Standard.</string>
     <string name="p1_unverified">Count unavailable</string>
     <string name="p1_counters">Cables · %1$d / %2$d reps</string>
@@ -1377,8 +1379,8 @@
     <string name="insights_workload_intensity_so_what">When peak weight rises alongside dropping volume, consider a lighter recovery session.</string>
     <string name="insights_volume_history_so_what">Build volume gradually (5–10% per week) to avoid excess fatigue.</string>
     <string name="insights_mode_dist_so_what">Use mode distribution to verify variety across Echo, Old School, and specialty modes.</string>
-    <string name="insights_no_insights_title">Your first workout</string>
-    <string name="insights_no_insights_message">Save a workout to see your sets, reps and weights here.</string>
+    <string name="insights_no_insights_title">No workouts yet</string>
+    <string name="insights_no_insights_message">Import your training history to see past sets, reps and weights.</string>
     <string name="smart_insights_readiness_title">Training Readiness</string>
     <string name="smart_insights_readiness_time">Acute 7d vs Chronic 28d</string>
     <string name="smart_insights_readiness_so_what">Adjust intensity or prioritize recovery when readiness dips.</string>

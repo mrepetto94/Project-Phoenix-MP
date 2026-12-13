@@ -155,6 +155,8 @@
     <string name="p1_free">Freies Training</string>
     <string name="p1_mark_set">Satz abhaken</string>
     <string name="p1_needs_load">Zulässige Last für diesen Satz wählen.</string>
+    <string name="p1_temporary">P1 Max speichert keine Sätze.</string>
+    <string name="p1_mode_availability">Start nur im Standardmodus. Andere Modi lassen sich nur einstellen.</string>
     <string name="p1_setup_only">Nur Einrichtung. Start nur im Standardmodus.</string>
     <string name="p1_unverified">Zählung nicht bestätigt</string>
     <string name="p1_counters">Seile · %1$d / %2$d Wdh.</string>
@@ -1330,8 +1332,8 @@ WIR GEWÄHRLEISTEN NICHT, DASS DIE FUNKTIONEN DER ANWENDUNG DEINEN ANFORDERUNGEN
     <string name="insights_workload_intensity_so_what">Wenn das Maximalgewicht bei sinkendem Volumen steigt, plane eine leichtere Erholungseinheit ein.</string>
     <string name="insights_volume_history_so_what">Steigere das Volumen schrittweise (5–10 % pro Woche), um Überlastung zu vermeiden.</string>
     <string name="insights_mode_dist_so_what">Nutze die Modusverteilung, um Abwechslung zwischen Echo, Old School und Spezialmodi sicherzustellen.</string>
-    <string name="insights_no_insights_title">Dein erstes Training</string>
-    <string name="insights_no_insights_message">Speichere ein Training, um hier Sätze, Wiederholungen und Gewichte zu sehen.</string>
+    <string name="insights_no_insights_title">Noch kein Training erfasst</string>
+    <string name="insights_no_insights_message">Importiere deinen Verlauf, um Sätze, Wiederholungen und Gewichte zu sehen.</string>
     <string name="smart_insights_readiness_title">Trainingsbereitschaft</string>
     <string name="smart_insights_readiness_time">Akut 7 T. vs. Chronisch 28 T.</string>
     <string name="smart_insights_readiness_so_what">Passe die Intensität an oder priorisiere Erholung, wenn die Bereitschaft sinkt.</string>

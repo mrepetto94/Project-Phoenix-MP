@@ -154,6 +154,8 @@
     <string name="p1_free">Vrij trainen</string>
     <string name="p1_mark_set">Set afvinken</string>
     <string name="p1_needs_load">Kies een ondersteund gewicht voor deze set.</string>
+    <string name="p1_temporary">Sets op de P1 Max worden niet opgeslagen.</string>
+    <string name="p1_mode_availability">Alleen in Standaard kun je een set starten. Andere modi kun je alleen instellen.</string>
     <string name="p1_setup_only">Alleen instellen. Starten kan in Standaard.</string>
     <string name="p1_unverified">Telling niet bevestigd</string>
     <string name="p1_counters">Kabels · %1$d / %2$d herhalingen</string>
@@ -1324,8 +1326,8 @@
     <string name="insights_workload_intensity_so_what">Als het piekgewicht stijgt terwijl het volume daalt, overweeg dan een lichtere herstelsessie.</string>
     <string name="insights_volume_history_so_what">Bouw het volume geleidelijk op (5–10% per week) om overbelasting te voorkomen.</string>
     <string name="insights_mode_dist_so_what">Gebruik de modusverdeling om afwisseling tussen Echo, Old School en speciale modi te controleren.</string>
-    <string name="insights_no_insights_title">Je eerste training</string>
-    <string name="insights_no_insights_message">Sla een training op om hier je sets, herhalingen en gewichten te zien.</string>
+    <string name="insights_no_insights_title">Nog geen trainingen vastgelegd</string>
+    <string name="insights_no_insights_message">Importeer je geschiedenis om eerdere sets, herhalingen en gewichten te bekijken.</string>
     <string name="smart_insights_readiness_title">Trainingsparaatheid</string>
     <string name="smart_insights_readiness_time">Acuut 7d vs. Chronisch 28d</string>
     <string name="smart_insights_readiness_so_what">Pas intensiteit aan of kies voor herstel wanneer je paraatheid daalt.</string>

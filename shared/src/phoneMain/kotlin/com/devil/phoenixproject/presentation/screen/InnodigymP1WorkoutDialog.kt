@@ -639,6 +639,11 @@ private fun P1ModePicker(
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
         }
         if (!expanded) return@Column
+        Text(
+            stringResource(Res.string.p1_mode_availability),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
         Column(
             modifier = Modifier.fillMaxWidth().selectableGroup()
                 .background(colors.surfaceContainerHigh, PhoenixActionShape)

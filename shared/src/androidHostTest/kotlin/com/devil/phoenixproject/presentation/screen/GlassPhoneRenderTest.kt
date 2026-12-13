@@ -261,7 +261,6 @@ class GlassPhoneRenderTest {
                         ) {
                             Text(stringResource(Res.string.home_dial_today), Modifier.weight(1f),
                                 style = MaterialTheme.typography.headlineMedium)
-                            ConnectionStatusIndicator(ConnectionState.Disconnected, true) {}
                         }
                         Box(Modifier.weight(1f)) {
                             HomeLaunchPad(null, 1, null, null, null, {}, { launches++ }, "profile", {}, {}, {}, {},
@@ -275,6 +274,7 @@ class GlassPhoneRenderTest {
             }
         }
         rule.saveScreen("$name.png")
+        if (scale == 1f) rule.onNodeWithText("Le serie sulla P1 Max non vengono salvate.").assertIsDisplayed()
         val action = rule.onNodeWithText(if (scale > 1f) "P1 Max verbinden" else "Connetti P1 Max")
         val bounds = action.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
         action.performClick()
@@ -306,6 +306,7 @@ class GlassPhoneRenderTest {
         rule.onNodeWithText("Eccentrica").assertDoesNotExist()
         rule.onNodeWithText("Modalità").assertIsDisplayed().performClick()
         rule.onNodeWithText("Eccentrica").assertIsDisplayed()
+        rule.onNodeWithText("Puoi avviare una serie solo in Standard", substring = true).assertIsDisplayed()
         rule.saveScreen("glass-p1-expanded.png")
         assertEquals(0, sent.size)
         rule.onNodeWithText("Eccentrica").performClick()

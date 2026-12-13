@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.derivedStateOf
 import com.devil.phoenixproject.presentation.util.LocalWindowSizeClass
@@ -33,6 +34,7 @@ import com.devil.phoenixproject.data.ble.InnodigymP1Routine
 import projectphoenix.shared.generated.resources.action_preview
 import projectphoenix.shared.generated.resources.home_change_routine
 import projectphoenix.shared.generated.resources.home_free_hint
+import projectphoenix.shared.generated.resources.p1_temporary
 import projectphoenix.shared.generated.resources.home_last_session
 import projectphoenix.shared.generated.resources.home_routine_hint
 import projectphoenix.shared.generated.resources.cycles_day_of
@@ -313,7 +315,8 @@ internal fun HomeLaunchPad(
     lastUsed: Map<String, Long> = emptyMap(),
     history: LazyListScope.() -> Unit = {},
 ) {
-    var pickedId by remember(assessmentProfileId, activeCycle?.id, choices.firstOrNull()?.profileId) { mutableStateOf<String?>(null) }
+    var pickedId by rememberSaveable(assessmentProfileId) { mutableStateOf<String?>(null) }
+    // Restore an ID only. A removed plan or a profile change must never restore stale set data.
     val picked = choices.firstOrNull { it.id == pickedId }
     var choosing by remember(assessmentProfileId, activeCycle?.id) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -518,6 +521,12 @@ internal fun HomeLaunchPad(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text = stringResource(Res.string.p1_temporary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
                 PhoenixButton(
                     label = description,
                     onClick = { connect(picked?.id) },

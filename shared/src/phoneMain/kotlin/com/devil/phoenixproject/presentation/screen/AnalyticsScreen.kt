@@ -55,7 +55,12 @@ private suspend fun exportNames(
     ids: List<String>,
     fallback: String,
 ): Map<String, String> = ids.distinct().associateWith { id ->
-    repository.getExerciseById(id)?.name ?: fallback
+    try {
+        repository.getExerciseById(id)?.name ?: fallback
+    } catch (error: Exception) {
+        error.rethrowIfCancellation()
+        fallback
+    }
 }
 
 // ProgressTab composable - Deep-dive analytics with Personal Records list

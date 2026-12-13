@@ -151,7 +151,6 @@ import projectphoenix.shared.generated.resources.delete_all_workouts_message
 import projectphoenix.shared.generated.resources.delete_all_workouts_title
 import projectphoenix.shared.generated.resources.action_save
 import projectphoenix.shared.generated.resources.action_share
-import projectphoenix.shared.generated.resources.backup_all_data
 import projectphoenix.shared.generated.resources.backup_description
 import projectphoenix.shared.generated.resources.backup_success
 import projectphoenix.shared.generated.resources.diagnostics_title
@@ -164,7 +163,6 @@ import projectphoenix.shared.generated.resources.label_error
 import projectphoenix.shared.generated.resources.language_french
 import projectphoenix.shared.generated.resources.language_italian
 import projectphoenix.shared.generated.resources.language_system_default
-import projectphoenix.shared.generated.resources.restore_from_backup
 import projectphoenix.shared.generated.resources.settings_app_info_description
 import projectphoenix.shared.generated.resources.settings_auto_backup_description
 import projectphoenix.shared.generated.resources.settings_auto_backup_description_with_location
