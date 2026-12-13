@@ -24,7 +24,9 @@ on:
         options: [cached, preview, full]
 
 concurrency:
-  group: p1-device-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  # A fallback build can wait on the other macOS pool without losing the
+  # first runner's place. Both pools use the same pinned Xcode and gates.
+  group: p1-device-${{ github.ref }}-${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos15' || inputs.mode || 'push' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
@@ -32,7 +34,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 150
     env:
       P1_BUILD: '2025122920'
