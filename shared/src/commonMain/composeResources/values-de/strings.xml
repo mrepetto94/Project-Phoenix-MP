@@ -1211,8 +1211,6 @@ WIR GEWÄHRLEISTEN NICHT, DASS DIE FUNKTIONEN DER ANWENDUNG DEINEN ANFORDERUNGEN
     <string name="nav_activities_short">Aktivitäten</string>
     <string name="nav_programs_short">Programme</string>
     <string name="nav_metrics_short">Metriken</string>
-    <string name="splash_title_upper">PROJECT PHOENIX</string>
-    <string name="splash_tagline">Erhebe dich aus der Asche</string>
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Letzte Aktivität</string>

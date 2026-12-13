@@ -1196,8 +1196,6 @@
     <string name="nav_activities_short">Actividades</string>
     <string name="nav_programs_short">Programas</string>
     <string name="nav_metrics_short">Métricas</string>
-    <string name="splash_title_upper">PROJECT PHOENIX</string>
-    <string name="splash_tagline">Renace de las cenizas</string>
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Actividad reciente</string>

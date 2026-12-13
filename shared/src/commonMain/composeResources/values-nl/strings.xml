@@ -1205,8 +1205,6 @@
     <string name="nav_activities_short">Activiteiten</string>
     <string name="nav_programs_short">Programma's</string>
     <string name="nav_metrics_short">Metingen</string>
-    <string name="splash_title_upper">PROJECT PHOENIX</string>
-    <string name="splash_tagline">Herrijs uit de as</string>
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Recente activiteit</string>

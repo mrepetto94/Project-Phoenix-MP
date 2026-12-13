@@ -1258,8 +1258,6 @@
     <string name="nav_activities_short">Activities</string>
     <string name="nav_programs_short">Programs</string>
     <string name="nav_metrics_short">Metrics</string>
-    <string name="splash_title_upper">PROJECT PHOENIX</string>
-    <string name="splash_tagline">Rise from the ashes</string>
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Recent Activity</string>

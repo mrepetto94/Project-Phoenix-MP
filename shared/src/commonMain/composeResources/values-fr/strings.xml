@@ -1185,8 +1185,6 @@
     <string name="nav_activities_short">Activités</string>
     <string name="nav_programs_short">Programmes</string>
     <string name="nav_metrics_short">Mesures</string>
-    <string name="splash_title_upper">PROJECT PHOENIX</string>
-    <string name="splash_tagline">Renaître de ses cendres</string>
 
     <!-- Home Screen -->
     <string name="home_recent_activity">Activité récente</string>

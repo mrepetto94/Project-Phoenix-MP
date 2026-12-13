@@ -1183,8 +1183,6 @@
     <string name="nav_activities_short">Attività</string>
     <string name="nav_programs_short">Programmi</string>
     <string name="nav_metrics_short">Metriche</string>
-    <string name="splash_title_upper">PROJECT PHOENIX</string>
-    <string name="splash_tagline">Rinasci dalle ceneri</string>
     <!-- Home Screen -->
     <string name="home_recent_activity">Attività recente</string>
     <string name="home_cd_open_just_lift">Apri Just Lift</string>
