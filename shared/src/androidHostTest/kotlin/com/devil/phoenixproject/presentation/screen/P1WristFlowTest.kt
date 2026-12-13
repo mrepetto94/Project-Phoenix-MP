@@ -90,7 +90,7 @@ class P1WristFlowTest {
         private val scope: TestScope,
         plan: P1Day = P1Day("2026-12-13", "pull", "Pull", List(2) { P1Prescription("Row", 10, 8, 30) }),
     ) {
-        private val labels = P1WristLabels(plan.sets.first().exercise, "× 10", "Enable", "Check", "Stop on machine")
+        private val labels = P1WristLabels("Free", "kg/cavo", "Enable", "Check", "Stop on machine")
         private val tracker = InnodigymP1Observer()
         private val clock = scope.testScheduler
         private fun now() = 1_000_000L + clock.currentTime
@@ -224,6 +224,26 @@ class P1WristFlowTest {
         }
     }
 
+    @Test fun lockedPhoneProjectsNextPrescriptionWithoutWaitingForAUiFrame() = runTest {
+        val f = Flow(this, P1Day("2026-12-13", "lower", "Lower", listOf(
+            P1Prescription("Belt squat", 10, 8, 180, rir = "2"),
+            P1Prescription("Row", 12, 6, 0, rir = "3"),
+        )))
+        f.preparePhone()
+        assertTrue(f.wrist.pauseForWatch())
+        assertEquals("Belt squat", f.state()["exercise"])
+        assertEquals("1/2 · 8 kg/cavo · × 10 · RIR 2", f.state()["target"])
+        assertTrue(f.tap("start", "kg" to "8"))
+        f.advance(1_500)
+        f.tenRepsAndStop("2")
+        assertEquals("rest", f.state()["phase"])
+        assertEquals("Row", f.state()["exercise"])
+        assertEquals("2/2 · 6 kg/cavo · × 12 · RIR 3", f.state()["target"])
+        assertEquals("8", f.state()["kg"])
+        assertEquals("0", f.state()["canStart"])
+        f.finish()
+    }
+
     @Test fun nativeWatchSetsBothBeltSquatLoadsAndStartsOnlyOnExplicitConfirmation() = runTest {
         val plan = P1Day("2026-12-13", "squat", "Squat", listOf(180, 0).map {
             P1Prescription("Belt squat", reps = 10, kg = null, rest = it, rir = "2")
@@ -248,6 +268,7 @@ class P1WristFlowTest {
             f.tenRepsAndStop("2")
             if (kg == 6) {
                 assertEquals("rest", f.state()["phase"])
+                assertEquals("2/2 · × 10 · RIR 2", f.state()["target"])
                 assertFalse(f.tap("start", "kg" to "6"))
                 f.advance(180_000)
             }

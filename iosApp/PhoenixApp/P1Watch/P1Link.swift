@@ -27,7 +27,9 @@ struct P1Snapshot {
             return phase == "idle" && self["canEnable"] == "1" && self["armed"] == "0" && self["preflight"] != "1"
         case "start", "load":
             guard self["armed"] == "1", self["preflight"] != "1" else { return false }
-            if action == "start" { return phase == "idle" && self["canStart"] == "1" }
+            if action == "start" {
+                return phase == "idle" && self["canStart"] == "1" && self["canConfirm"] != "1"
+            }
             return (phase == "idle" || phase == "rest") && self["canLoad"] == "1"
         case "save": return phase == "review" && self["canSave"] == "1"
         case "skip": return phase == "rest"

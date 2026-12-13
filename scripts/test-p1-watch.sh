@@ -194,6 +194,9 @@ enum Simulation {
         last("stop").fail(NSError(domain: "FakeConnectionLoss", code: 1))
         await settle()
         // A stale permission bit must never override preflight or an explicit revocation.
+        var prepared = snapshot("phone-prepare")
+        prepared["canConfirm"] = "1"
+        check(!P1Snapshot(prepared).allows("start"), "Conflicting start during Live Activity confirmation")
         var checkFields = snapshot("trial")
         checkFields["preflight"] = "1"
         let trial = P1Snapshot(checkFields)

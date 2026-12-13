@@ -227,13 +227,10 @@ internal fun P1TrainingScreen(
     val owner = state.owner
     val next = owner.next
     val wristExercise = next?.exercise ?: free
-    val wristTarget = listOfNotNull(
-        owner.day?.let { "${(owner.index + 1).coerceAtMost(it.sets.size)}/${it.sets.size}" },
-        next?.kg?.let { "$it " + stringResource(Res.string.weight_kg_per_cable) },
-        next?.reps?.let { "× $it" }, next?.rir?.let { "RIR $it" },
-    ).joinToString(" · ")
-    val labels = P1WristLabels(wristExercise, wristTarget, stringResource(Res.string.p1_watch_hint),
-        stringResource(Res.string.p1_check_title), stringResource(Res.string.p1_stop_warning))
+    val labels = P1WristLabels(free, stringResource(Res.string.weight_kg_per_cable),
+        stringResource(Res.string.p1_watch_hint), stringResource(Res.string.p1_check_title),
+        stringResource(Res.string.p1_stop_warning))
+    val wristTarget = labels.target(owner)
     BindP1Wrist(wrist, watch, labels, { viewModel.isRoutineResumeProfileCurrent(originalProfile) }, ::save)
     DisposableEffect(Unit) { onDispose { endP1LiveActivity() } }
     LaunchedEffect(watch, owner, owner.index, owner.until, wristExercise, wristTarget, state.uncertain) {

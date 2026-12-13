@@ -15,8 +15,19 @@ internal expect fun observeP1Wrist(
 internal expect fun publishP1Wrist(message: WristMessage)
 
 internal data class P1WristLabels(
-    val exercise: String, val target: String, val enable: String, val check: String, val physical: String,
-)
+    val free: String, val unit: String, val enable: String, val check: String, val physical: String,
+) {
+    // A locked phone can receive a sync before Compose renders the next set.
+    // Keep localized constants, never the last frame's prescription.
+    fun target(owner: P1Turn): String {
+        val next = owner.next
+        return listOfNotNull(
+            owner.day?.let { "${(owner.index + 1).coerceAtMost(it.sets.size)}/${it.sets.size}" },
+            next?.kg?.let { "$it $unit" },
+            next?.reps?.let { "× $it" }, next?.rir?.let { "RIR $it" },
+        ).joinToString(" · ")
+    }
+}
 
 /** The phone is authoritative. A Watch request is valid only for the specific
  * current set and machine readback. No persistent queue contains an action. */
@@ -224,7 +235,8 @@ internal class P1Wrist(
         }
         fun bit(v: Boolean) = if (v) "1" else "0"
         return mapOf(
-            "phase" to phase, "token" to token, "exercise" to labels.exercise, "target" to labels.target,
+            "phase" to phase, "token" to token, "exercise" to (target?.exercise ?: labels.free),
+            "target" to labels.target(day.owner),
             "kg" to (load?.toString() ?: ""), "min" to "2", "max" to "10",
             "reps" to ((day.review?.reps ?: day.active?.reps)?.toString() ?: ""),
             "restEnd" to (if (phase == "rest") day.owner.until else 0L).toString(),

@@ -22,7 +22,7 @@ class P1WristTest {
     private val clock = TestTimeSource()
     private val now = 1_000_000L
     private val today = "2026-12-13"
-    private val labels = P1WristLabels("Row", "8 kg", "Enable", "Check", "Stop on machine")
+    private val labels = P1WristLabels("Free", "kg", "Enable", "Check", "Stop on machine")
     private val standard = InnodigymP1Mode.Standard
     private val trial = InnodigymP1Action.StartAt(20)
     private val stop = InnodigymP1Action.Stop
