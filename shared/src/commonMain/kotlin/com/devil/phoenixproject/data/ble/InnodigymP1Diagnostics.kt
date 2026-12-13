@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.devil.phoenixproject.util.BleConstants
 import com.devil.phoenixproject.util.rethrowIfCancellation
 import com.juul.kable.Advertisement
+import com.juul.kable.Identifier
 import com.juul.kable.Peripheral
 import com.juul.kable.WriteType
 import com.juul.kable.characteristicOf
@@ -115,6 +116,7 @@ internal class InnodigymP1Diagnostics(
         canReconnect: () -> Boolean = { false },
     ): InnodigymP1DiagnosticResult {
         var retries = 0
+        var peer: Identifier? = null
         while (true) {
             var radioLost = false
             var reported = false
@@ -131,6 +133,11 @@ internal class InnodigymP1Diagnostics(
             }
             val result = useP1Link(
                 CONTROL_NOTIFICATION_CAPACITY, ::reportOnce, onRadioLoss = { radioLost = true },
+                // The identifier is scoped to this screen, never persisted.
+                acceptPeer = { id ->
+                    if (peer == null) peer = id
+                    id == peer
+                },
             ) { send, responses ->
                 var controlling = false
                 val transport = InnodigymP1ControlTransport({ bytes ->
@@ -220,6 +227,7 @@ internal class InnodigymP1Diagnostics(
         minimumNotificationCapacity: Int = DIAGNOSTIC_NOTIFICATION_CAPACITY,
         onLinkFailure: () -> Unit = {},
         onRadioLoss: () -> Unit = {},
+        acceptPeer: (Identifier) -> Boolean = { true },
         session: suspend Peripheral.(suspend (ByteArray) -> Unit, ReceiveChannel<ByteArray>) -> InnodigymP1DiagnosticResult,
     ): InnodigymP1DiagnosticResult = probeLock.withLock {
         if (!bluetooth.isReady()) return InnodigymP1DiagnosticResult.BluetoothUnavailable
@@ -231,7 +239,7 @@ internal class InnodigymP1Diagnostics(
                         name = it.name ?: it.peripheralName,
                         advertisesVendorService = service in it.uuids,
                         manufacturerData = it.manufacturerData(COMPANY_ID),
-                    )
+                    ) && acceptPeer(it.identifier)
                 }
             } ?: return InnodigymP1DiagnosticResult.NotFound
 
