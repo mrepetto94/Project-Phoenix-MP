@@ -259,7 +259,10 @@ internal suspend fun runInnodigymP1Control(
                     }
                 }
                 InnodigymP1Action.Start -> runStandard(telemetry.loadFieldsRaw[0], freshCheck = false)
-                is InnodigymP1Action.StartAt -> runStandard(action.expectedRawLoad, extended = action.extended)
+                is InnodigymP1Action.StartAt -> {
+                    setArmed = false
+                    runStandard(action.expectedRawLoad, extended = action.extended)
+                }
                 is InnodigymP1Action.StartSet -> {
                     if (action.physicalStopVerified && state().canStartSet) {
                         runStandard(action.expectedRawLoad, fullSet = true, valid = action.valid)

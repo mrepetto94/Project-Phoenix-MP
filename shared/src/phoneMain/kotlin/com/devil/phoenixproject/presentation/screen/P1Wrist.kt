@@ -36,6 +36,7 @@ internal class P1Wrist(
         private set
     var pending by mutableStateOf<InnodigymP1Action?>(null)
         private set
+    private var phoneStop = false
     private var commands: Channel<InnodigymP1Action>? = null
     private var sampleTime: kotlin.time.TimeMark? = null
     private var prepared: kotlin.time.TimeMark? = null
@@ -71,6 +72,7 @@ internal class P1Wrist(
         invalidate()
         commands?.cancel()
         commands = null
+        phoneStop = false
         enabled = false
         machine = null
         pending = null
@@ -79,13 +81,14 @@ internal class P1Wrist(
         probe.disconnect()
     }
 
-    fun stop(): Boolean {
+    fun stop(fromPhone: Boolean = true): Boolean {
         val sink = commands ?: return false
         if (!stopAvailable && !trialActive) return false
         if (machine?.stopping == true) return true
         invalidate()
         if (!sink.trySend(InnodigymP1Action.Stop).isSuccess) return false
         if (armed) pending = InnodigymP1Action.Stop
+        else if (fromPhone && machine?.runningConfirmed == true) phoneStop = true
         return true
     }
 
@@ -93,6 +96,7 @@ internal class P1Wrist(
      * requested Stop in this very connection. Trial reps never enter the log. */
     fun trial(action: InnodigymP1Action) {
         if (!preflight || day.uncertain || !fresh) return
+        if (action is InnodigymP1Action.StartAt) phoneStop = false
         probe.issue(action) { commands?.trySend(it)?.isSuccess == true }
     }
     fun observe(value: InnodigymP1ControlState): Boolean {
@@ -101,8 +105,9 @@ internal class P1Wrist(
         sampleTime = clock.markNow()
         if (!armed) {
             probe.observe(value)
-            if (!probe.checking && probe.ready && !value.setArmed) probe.checkStop(2)
-            if (!value.setArmed || !probe.physicalReady || !value.canStartSet || probe.checking) return false
+            val verified = phoneStop && value.setArmed && probe.physicalReady
+            if (!probe.checking && probe.ready && !verified) probe.checkStop(2)
+            if (!verified || !value.canStartSet || probe.checking) return false
             armed = true
             invalidate()
         }
@@ -184,7 +189,7 @@ internal class P1Wrist(
         if (used.size > 128) used.remove(used.first())
         val action = message["action"] ?: return false
         if (day.guestTurn) return false
-        if (action == "stop") return stop()
+        if (action == "stop") return stop(fromPhone = false)
         refresh()
         if (message["token"] != token || day.menu || day.uncertain) return false
         when (action) {

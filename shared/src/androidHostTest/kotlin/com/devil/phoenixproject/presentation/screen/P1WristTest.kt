@@ -97,6 +97,18 @@ class P1WristTest {
         assertTrue(saved.isEmpty())
     }
 
+    @Test fun wristStopReleasesTheTrialButCannotBypassPhoneVerification() {
+        val commands = beginTrial()
+        assertTrue(send("stop"))
+        assertEquals(stop, commands.tryReceive().getOrThrow())
+        assertFalse(report(armed = true, processed = trial))
+        assertFalse(wrist.armed)
+        assertTrue(wrist.preflight)
+        assertFalse(send("prepare", "kg" to "2"))
+        assertFalse(send("start", "kg" to "2"))
+        assertTrue(commands.tryReceive().isFailure)
+    }
+
     @Test fun aFreshReportAndASeparateConfirmationAreRequiredWithinEightSeconds() {
         val commands = arm()
         val original = state().getValue("token")

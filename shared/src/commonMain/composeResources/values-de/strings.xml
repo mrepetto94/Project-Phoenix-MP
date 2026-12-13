@@ -175,7 +175,7 @@
     <string name="p1_watch_live">Live-Aktivität · Gewicht an der P1 Max einstellen.</string>
     <string name="p1_watch_native">Digital Crown · Gewicht auf der Watch bestätigen.</string>
     <string name="p1_watch_hint">Watch-Steuerung am iPhone aktivieren</string>
-    <string name="p1_day_live">Pausentimer auf der Apple Watch</string>
+    <string name="p1_day_live">Apple Watch</string>
     <string name="p1_day_physical">Tasten am Gerät</string>
     <string name="p1_day_remote">Phoenix-Fernbedienung</string>
     <string name="p1_day_connect">Daily Coach verbinden</string>

@@ -165,7 +165,7 @@
     <string name="p1_watch_live">Actividad en directo · Ajusta el peso en la P1 Max.</string>
     <string name="p1_watch_native">Digital Crown · Confirma el peso en el reloj.</string>
     <string name="p1_watch_hint">Activa los controles del Watch en el iPhone</string>
-    <string name="p1_day_live">Descanso en el Apple Watch</string>
+    <string name="p1_day_live">Apple Watch</string>
     <string name="p1_day_physical">Controles físicos</string>
     <string name="p1_day_remote">Mando de Phoenix</string>
     <string name="p1_day_connect">Conectar Daily Coach</string>
