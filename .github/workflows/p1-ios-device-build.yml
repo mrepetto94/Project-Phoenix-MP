@@ -3,7 +3,21 @@ name: P1 Max iPhone device build
 on:
   push:
     branches: [innodigym-p1-ios-device-build]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'shared/src/*Test/**'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'cached = fast Release, preview = Debug, full = standard Release'
+        type: choice
+        default: cached
+        options: [cached, preview, full]
+
+concurrency:
+  group: p1-device-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
@@ -16,31 +30,59 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        with:
-          distribution: zulu
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
-      - name: Select Xcode and configure Gradle
+      - name: Identify the exact framework inputs
+        id: native
+        env:
+          REQUESTED: ${{ inputs.mode }}
+          SUBJECT: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
-          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
-
-          org.gradle.jvmargs=-Xmx5g -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -Dfile.encoding=UTF-8
-          org.gradle.parallel=false
-          org.gradle.workers.max=1
-          kotlin.compiler.execution.strategy=in-process
-          kotlin.native.disableCompilerDaemon=false
-          PROPS
-      - name: Build the device framework
+          mode=${REQUESTED:-cached}
+          case "$SUBJECT" in
+            "[p1-full]"*) mode=full ;;
+            "[p1-preview]"*) mode=preview ;;
+          esac
+          export P1_TOOLCHAIN="zulu17-$(xcodebuild -version)-$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "digest=$(scripts/p1-framework-key.sh "$mode")" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Device framework mode: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Reuse an identical iOS framework and matching resources
+        id: framework
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            shared/build/bin/iosArm64/releaseFramework/shared.framework
+            shared/build/bin/iosArm64/debugFramework/shared.framework
+            shared/build/processedResources/iosArm64/main/composeResources
+          key: p1-framework-${{ steps.native.outputs.digest }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: steps.framework.outputs.cache-hit != 'true'
+        with:
+          distribution: zulu
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        if: steps.framework.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/innodigym-p1-ios-device-build' }}
+      - name: Reuse Kotlin/Native dependencies
+        if: steps.framework.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.konan
+          key: p1-konan-v1-${{ runner.arch }}-xcode26.2-${{ steps.native.outputs.mode }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'shared/build.gradle.kts') }}
+      - name: Build or verify the device framework
+        env:
+          MODE: ${{ steps.native.outputs.mode }}
+          HIT: ${{ steps.framework.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon -Pskip.supabase.check=true :shared:compileKotlinIosArm64 :shared:generateComposeResClass :shared:iosArm64ProcessResources
-          ./gradlew --no-daemon -Pskip.supabase.check=true :shared:linkReleaseFrameworkIosArm64
-          iosApp/install-xcode-framework.sh release
+          if [[ "$HIT" == true ]]; then
+            scripts/p1-framework.sh "$MODE" hit
+          else
+            scripts/p1-framework.sh "$MODE" miss
+          fi
       - name: Build an unsigned diagnostic app
         run: |
           set -euo pipefail
@@ -64,7 +106,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122910' "$packaged_app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122911' "$packaged_app/Info.plist"
           chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact
