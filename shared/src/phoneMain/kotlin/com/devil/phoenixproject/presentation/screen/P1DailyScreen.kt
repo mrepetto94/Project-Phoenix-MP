@@ -62,6 +62,7 @@ internal fun P1TrainingScreen(
         val cached = coach.cachedPlan()?.takeUnless { last?.complete == true && last.planId == it.id }
         P1DailyState(P1Turn(today, free, rest, initialRoutine, cached, last), P1Turn(today, free, rest))
     }
+    val wrist = remember(state) { P1Wrist(state) }
     val scope = rememberCoroutineScope()
     var syncing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<P1Sync?>(null) }
@@ -81,7 +82,7 @@ internal fun P1TrainingScreen(
         scope.launch {
             try {
                 result = coach.sync(enroll)
-                if (result == P1Sync.Ok && followCoach && state.owner.index == 0 &&
+                if (result == P1Sync.Ok && followCoach && !wrist.enabled && state.owner.index == 0 &&
                     state.active == null && state.review == null && !state.guestTurn && !state.uncertain) {
                     val previous = coach.latest()
                     val plan = coach.cachedPlan()?.takeUnless { previous?.complete == true && previous.planId == it.id }
@@ -129,24 +130,38 @@ internal fun P1TrainingScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, epoch, state.manual) {
         var link: Job? = null
+        var controlling = false
+        fun reset() {
+            // Disposing the old observation must not revoke the new opt-in.
+            if (controlling) wrist.close() else wrist.invalidate()
+            controlling = false
+            state.disconnected()
+        }
         fun open() {
             if (state.manual || state.uncertain || state.failure != null || link != null) return
             val tracker = InnodigymP1Observer()
             val clock = TimeSource.Monotonic.markNow()
+            val queue = if (wrist.enabled) wrist.begin() else null
+            controlling = queue != null
             link = scope.launch {
-                val response = service.observeSets({ measurement ->
+                fun frame(measurement: InnodigymP1Parser.WorkoutTelemetry) {
                     if (isActive && state.failure == null) {
                         tracker.sample(measurement, clock.elapsedNow().inWholeMilliseconds)
                         state.reading(tracker, currentTimeMillis())?.let { save(it) }
                     }
-                }, {
+                }
+                fun failed() {
                     if (isActive) {
-                        state.disconnected()
+                        reset()
                         state.failure = InnodigymP1DiagnosticResult.ReadFailed
                     }
-                })
+                }
+                val response = if (queue == null) service.observeSets(::frame, ::failed)
+                else service.control(queue, { sample ->
+                    if (isActive && state.failure == null && wrist.observe(sample)) frame(sample.telemetry)
+                }, ::failed)
                 if (isActive) {
-                    state.disconnected()
+                    reset()
                     state.failure = response
                 }
             }
@@ -154,7 +169,7 @@ internal fun P1TrainingScreen(
         fun close() {
             link?.cancel()
             link = null
-            state.disconnected()
+            reset()
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) close()
@@ -176,18 +191,38 @@ internal fun P1TrainingScreen(
         next?.kg?.let { "$it " + stringResource(Res.string.weight_kg_per_cable) },
         next?.reps?.let { "× $it" }, next?.rir?.let { "RIR $it" },
     ).joinToString(" · ")
+    val labels = P1WristLabels(wristExercise, wristTarget, stringResource(Res.string.p1_watch_hint),
+        stringResource(Res.string.p1_check_title), stringResource(Res.string.p1_stop_warning))
+    BindP1Wrist(wrist, watch, labels, { viewModel.isRoutineResumeProfileCurrent(originalProfile) }, ::save)
     DisposableEffect(Unit) { onDispose { endP1LiveActivity() } }
     LaunchedEffect(watch, owner, owner.index, owner.until, wristExercise, wristTarget, state.uncertain) {
-        if (watch && !state.uncertain && (owner.index > 0 || next != null) && !owner.finished)
+        if (watch && !state.uncertain && !owner.finished)
             updateP1LiveActivity(wristExercise, wristTarget, owner.until)
         else endP1LiveActivity()
     }
-    P1DailyPanel(state, onDismiss, onRetry = {
+    fun changeControl() {
+        if (wrist.inFlight || state.uncertain) return
+        if (wrist.enabled) {
+            wrist.close()
+            state.menu = false
+        } else {
+            if (!watch || !viewModel.isRoutineResumeProfileCurrent(originalProfile)) return
+            wrist.enable()
+            if (!wrist.enabled) return
+        }
+        epoch++
+    }
+    if (wrist.preflight && !state.uncertain) {
+        P1WatchCheck(wrist, ::changeControl)
+        return
+    }
+    val control = wrist.takeIf { watch && it.status.isNotEmpty() }
+    P1DailyPanel(state, onDismiss, wrist = control, onControl = ::changeControl, onRetry = {
         state.failure = null
         state.manual = false
         epoch++
     }, onSave = ::save, onFinish = {
-        if (state.changeable && !state.guestTurn && owner.index > 0) {
+        if (!wrist.inFlight && state.changeable && !state.guestTurn && owner.index > 0) {
             coach.record(owner.log.copy(complete = true))
             if (coach.paired) viewModel.viewModelScope.launch { coach.sync() }
             onDismiss()
@@ -204,6 +239,51 @@ internal fun P1TrainingScreen(
                     state.menu = false
                 }
             }, { if (state.changeable && !state.guestTurn) remote = true },
+            wrist, ::changeControl,
         )
+    }
+}
+
+@Composable
+private fun BindP1Wrist(
+    wrist: P1Wrist, watch: Boolean, labels: P1WristLabels,
+    owner: () -> Boolean, save: (String) -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestLabels by rememberUpdatedState(labels)
+    val latestWatch by rememberUpdatedState(watch)
+    val latestSave by rememberUpdatedState(save)
+    val latestOwner by rememberUpdatedState(owner)
+    fun live() = latestWatch && !wrist.day.guestTurn && latestOwner() &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    val offline = remember { mapOf("phase" to "offline") }
+    fun publish() {
+        val data = when {
+            live() -> wrist.snapshot(latestLabels)
+            wrist.stopAvailable && !wrist.day.guestTurn && latestOwner() ->
+                wrist.snapshot(latestLabels).filterKeys { it in setOf("phase", "token", "canStop") }
+            else -> offline
+        }
+        publishP1Wrist(data)
+    }
+    DisposableEffect(wrist, lifecycle) {
+        val remove = observeP1Wrist({ command ->
+            val accepted = (command["action"] == "stop" || live()) && wrist.receive(command, latestSave)
+            if (accepted) publish()
+            accepted
+        }, { wrist.status = it })
+        onDispose {
+            remove()
+            publishP1Wrist(offline)
+        }
+    }
+    LaunchedEffect(wrist, lifecycle, watch, wrist.status.isNotEmpty(), wrist.day.guestTurn, wrist.stopAvailable, wrist.armed, labels) {
+        publish()
+        if (watch && wrist.status.isNotEmpty() && !wrist.day.guestTurn) {
+            while (isActive) {
+                delay(450)
+                publish()
+            }
+        }
     }
 }

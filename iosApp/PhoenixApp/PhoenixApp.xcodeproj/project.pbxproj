@@ -24,6 +24,7 @@
 		27160A000000000000000005 /* P1ActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P1ActivityAttributes.swift; sourceTree = "<group>"; };
 		27160A000000000000000006 /* P1Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P1Activity.swift; sourceTree = "<group>"; };
 		27160A000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		27170A000000000000000001 /* P1Watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = P1Watch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -43,6 +44,11 @@
 				DFE6BD6C2EEDFC8F00886589 /* Exceptions for "PhoenixApp" folder in "PhoenixApp" target */,
 			);
 			path = PhoenixApp;
+			sourceTree = "<group>";
+		};
+		27170A000000000000000002 /* P1Watch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = P1Watch;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -65,6 +71,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		27170A000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -73,6 +86,7 @@
 			children = (
 				7BD2BAB62F8C1299004FCE77 /* SupabaseBase.xcconfig */,
 				DFE6BD492EEDF42200886589 /* PhoenixApp */,
+				27170A000000000000000002 /* P1Watch */,
 				27160A000000000000000008 /* P1Activity */,
 				DFE6BD552EEDF53700886589 /* Frameworks */,
 				DFE6BD482EEDF42200886589 /* Products */,
@@ -83,6 +97,7 @@
 			isa = PBXGroup;
 			children = (
 				DFE6BD472EEDF42200886589 /* PhoenixApp.app */,
+				27170A000000000000000001 /* P1Watch.app */,
 				27160A000000000000000004 /* P1Activity.appex */,
 			);
 			name = Products;
@@ -152,6 +167,24 @@
 			productReference = 27160A000000000000000004 /* P1Activity.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		27170A000000000000000006 /* P1Watch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 27170A000000000000000007 /* Build configuration list for PBXNativeTarget "P1Watch" */;
+			buildPhases = (
+				27170A000000000000000003 /* Sources */,
+				27170A000000000000000004 /* Frameworks */,
+				27170A000000000000000005 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				27170A000000000000000002 /* P1Watch */,
+			);
+			name = P1Watch;
+			productName = P1Watch;
+			productReference = 27170A000000000000000001 /* P1Watch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -191,6 +224,7 @@
 			projectRoot = "";
 			targets = (
 				DFE6BD462EEDF42200886589 /* PhoenixApp */,
+				27170A000000000000000006 /* P1Watch */,
 				27160A000000000000000012 /* P1Activity */,
 			);
 		};
@@ -205,6 +239,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		27160A000000000000000011 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		27170A000000000000000005 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -263,6 +304,13 @@
 			files = (
 				27160A000000000000000002 /* P1ActivityAttributes.swift in Sources */,
 				27160A000000000000000003 /* P1Activity.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		27170A000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -515,6 +563,54 @@
 			};
 			name = Release;
 		};
+		27170A000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2025122901;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "P1 Max";
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PHOENIX_APP_BUNDLE_ID)";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PHOENIX_APP_BUNDLE_ID).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		27170A000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2025122901;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "P1 Max";
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PHOENIX_APP_BUNDLE_ID)";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PHOENIX_APP_BUNDLE_ID).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -560,6 +656,15 @@
 			buildConfigurations = (
 				27160A000000000000000014 /* Debug */,
 				27160A000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		27170A000000000000000007 /* Build configuration list for PBXNativeTarget "P1Watch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				27170A000000000000000008 /* Debug */,
+				27170A000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

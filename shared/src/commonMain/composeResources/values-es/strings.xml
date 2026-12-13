@@ -158,6 +158,13 @@
     <string name="p1_day_no_rir">Guardar sin RIR</string>
     <string name="p1_day_done">Serie terminada</string>
     <string name="p1_day_manual">Continuar manualmente</string>
+    <string name="p1_watch_enable">Activar controles del Watch</string>
+    <string name="p1_watch_disable">Usar los controles de la máquina</string>
+    <string name="p1_watch_armed">Apple Watch · Parada verificada</string>
+    <string name="p1_watch_intro">Para iniciar desde la muñeca, verifica la parada en el iPhone. Solo Estándar, 2–10 kg por cable.</string>
+    <string name="p1_watch_live">Actividad en directo · Ajusta el peso en la P1 Max.</string>
+    <string name="p1_watch_native">Digital Crown · Confirma el peso en el reloj.</string>
+    <string name="p1_watch_hint">Activa los controles del Watch en el iPhone</string>
     <string name="p1_day_live">Descanso en el Apple Watch</string>
     <string name="p1_day_physical">Controles físicos</string>
     <string name="p1_day_remote">Mando de Phoenix</string>

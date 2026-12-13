@@ -4,17 +4,24 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-internal fun paceInnodigymP1Writes(
-    clock: TimeSource = TimeSource.Monotonic,
-    write: suspend (ByteArray) -> Unit,
-): suspend (ByteArray) -> Unit {
-    var nextWrite = clock.markNow()
-    return { frame ->
+internal class InnodigymP1PacedWriter(
+    private val clock: TimeSource = TimeSource.Monotonic,
+    private val prepare: suspend (ByteArray) -> Unit = {},
+    private val write: suspend (ByteArray) -> Unit,
+) {
+    private var nextWrite = clock.markNow()
+
+    suspend operator fun invoke(frame: ByteArray, valid: (() -> Boolean)? = null): Boolean {
         // VT Fit spaces the writes by about 300 ms. An immediate telemetry request after a
         // configuration write produced an acknowledgement but no telemetry on the P1 Max.
         delay(-nextWrite.elapsedNow())
         try {
+            prepare(frame)
+            // Recheck after the pacing delay and draining stale notifications.
+            // A grant can expire or be revoked in either window.
+            if (valid?.invoke() == false) return false
             write(frame)
+            return true
         } finally {
             // Cancellation can race a write that has already reached the radio.
             nextWrite = clock.markNow() + 300.milliseconds

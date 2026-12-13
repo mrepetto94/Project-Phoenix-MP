@@ -49,7 +49,8 @@ private fun Action(text: String, enabled: Boolean = true, primary: Boolean = fal
 @Composable
 internal fun P1DailyPanel(
     state: P1DailyState, onDismiss: () -> Unit, onRetry: () -> Unit, onSave: (String) -> Unit,
-    onFinish: () -> Unit, options: @Composable ColumnScope.() -> Unit,
+    onFinish: () -> Unit, wrist: P1Wrist? = null, onControl: () -> Unit = {},
+    options: @Composable ColumnScope.() -> Unit,
 ) {
     val turn = state.turn
     val turnName = if (state.guestTurn) state.guestName else stringResource(Res.string.p1_day_me)
@@ -59,7 +60,9 @@ internal fun P1DailyPanel(
     val review = state.review
     val active = state.active
     val failure = state.failure
-    val canClose = !state.saving && active == null && !state.uncertain && review == null
+    val busy = wrist?.inFlight == true
+    val moving = wrist?.stopAvailable == true
+    val canClose = !busy && !state.saving && active == null && !state.uncertain && review == null
     var now by remember { mutableLongStateOf(currentTimeMillis()) }
     LaunchedEffect(turn.until, other.until) {
         do {
@@ -70,6 +73,7 @@ internal fun P1DailyPanel(
     val left = turn.remaining(now)
     val page = when {
         state.uncertain -> "lost"
+        busy && active == null -> "checking"
         state.menu && state.changeable -> "menu"
         failure != null && !state.manual -> "failed"
         !state.linked && !state.manual -> "search"
@@ -86,9 +90,11 @@ internal fun P1DailyPanel(
             turnName.takeIf { state.guestName.isNotEmpty() },
             turn.day?.name ?: stringResource(if (state.manual) Res.string.p1_day_local else Res.string.p1_trainer_name)
         ).joinToString(" · "),
-        stopEnabled = false, onStop = {},
+        stopEnabled = moving, onStop = { wrist?.stop() },
         onDismiss = { if (menu) state.menu = false else onDismiss() },
-        onChoose = if (state.changeable && !menu) ({ if (state.changeable) state.menu = true }) else null,
+        onChoose = if (state.changeable && !menu && !busy) ({
+            if (state.changeable && wrist?.inFlight != true) state.menu = true
+        }) else null,
         chooseLabel = stringResource(Res.string.p1_day_setting),
         page = page, linked = state.linked && !menu, allowDismiss = canClose,
     ) {
@@ -115,7 +121,7 @@ internal fun P1DailyPanel(
             "search", "checking" -> {
                 Caption(stringResource(if (state.linked) Res.string.p1_day_check else Res.string.p1_day_status))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Caption(stringResource(Res.string.p1_day_device))
+                if (wrist?.enabled != true) Caption(stringResource(Res.string.p1_day_device))
                 if (state.linked) Caption(stringResource(Res.string.p1_stop_warning))
             }
             "active" -> {
@@ -123,7 +129,7 @@ internal fun P1DailyPanel(
                 Caption(stringResource(Res.string.p1_running))
                 WorkoutMetric(active?.reps?.toString() ?: "–")
                 active?.load?.let { Caption(stringResource(Res.string.p1_reported_load, it.kg, it.mode.label())) }
-                Caption(stringResource(Res.string.p1_day_device))
+                Caption(stringResource(if (moving) Res.string.p1_stop_warning else Res.string.p1_day_device))
             }
             "confirm" -> {
                 Title(next?.exercise ?: stringResource(Res.string.p1_day_blank))
@@ -164,7 +170,16 @@ internal fun P1DailyPanel(
                         }
                         if (data == null || next?.kg != null && next.kg != data.kg)
                             Caption(stringResource(Res.string.p1_day_mismatch), true)
-                        Caption(stringResource(Res.string.p1_day_device))
+                        if (wrist?.armed == true) {
+                            Caption(stringResource(Res.string.p1_watch_armed))
+                            if (data?.mode != com.devil.phoenixproject.data.ble.InnodigymP1Mode.Standard ||
+                                data.kg !in 2..10) Caption(stringResource(Res.string.p1_watch_intro))
+                        } else {
+                            Caption(stringResource(Res.string.p1_day_device))
+                            if (wrist != null && state.guestName.isEmpty() && left == 0) {
+                                Action(stringResource(Res.string.p1_watch_enable), click = onControl)
+                            }
+                        }
                     }
                 }
                 if (turn.index > 0) {
@@ -258,10 +273,18 @@ internal fun P1DailyOptions(
     state: P1DailyState, coach: P1Coach, sync: P1Sync?, syncing: Boolean, refresh: (Boolean) -> Unit,
     watch: Boolean, setWatch: (Boolean) -> Unit, routines: List<Routine>,
     choose: (Routine?, P1Day?) -> Unit, remote: () -> Unit,
+    wrist: P1Wrist, onControl: () -> Unit,
 ) {
     if (state.guestTurn) {
         Caption(stringResource(Res.string.p1_day_guest_hint))
         Action(stringResource(Res.string.p1_day_solo)) { state.swap() }
+        return
+    }
+    if (wrist.enabled) {
+        Title(stringResource(Res.string.p1_watch_armed))
+        Caption(stringResource(if (wrist.status["installed"] == "1")
+            Res.string.p1_watch_native else Res.string.p1_watch_live))
+        Action(stringResource(Res.string.p1_watch_disable), !wrist.inFlight, click = onControl)
         return
     }
     val clipboard = LocalClipboardManager.current
@@ -286,6 +309,11 @@ internal fun P1DailyOptions(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(Res.string.p1_day_live), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(watch, setWatch)
+    }
+    if (watch && wrist.status.isNotEmpty() && !state.manual && state.guestName.isEmpty() &&
+        !state.turn.finished && state.turn.next?.bodyweight != true) {
+        Action(stringResource(Res.string.p1_watch_enable), click = onControl)
+        Caption(stringResource(Res.string.p1_watch_intro))
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(guestName, { guestName = it.take(24) }, Modifier.fillMaxWidth(),
@@ -323,5 +351,37 @@ internal fun P1DailyOptions(
     }
     if (state.owner.index == 0 && state.guestName.isEmpty()) {
         Action(stringResource(Res.string.p1_day_remote)) { remote() }
+    }
+}
+
+@Composable
+internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
+    val workout = wrist.probe
+    val machine = wrist.machine
+    val timer = workout.timerStart
+    var remaining by remember(timer) { mutableIntStateOf(workout.limit) }
+    LaunchedEffect(timer) {
+        if (timer != null) do {
+            remaining = (workout.limit - timer.elapsedNow().inWholeSeconds.toInt()).coerceAtLeast(0)
+            delay(200)
+        } while (remaining > 0)
+    }
+    P1PanelFrame(
+        stringResource(Res.string.p1_watch_enable), stopEnabled = wrist.stopAvailable,
+        onStop = { wrist.stop() }, onDismiss = cancel, allowDismiss = !wrist.inFlight,
+        page = if (wrist.trialActive) "trial" else "check", linked = machine != null,
+    ) {
+        when {
+            machine == null -> {
+                Caption(stringResource(Res.string.p1_day_status))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            wrist.trialActive -> P1ActiveSet(machine, workout.count, remaining.takeIf { timer != null })
+            else -> {
+                Caption(stringResource(if (wrist.status["installed"] == "1")
+                    Res.string.p1_watch_native else Res.string.p1_watch_live))
+                P1StopCheck(workout, cancel, wrist::trial)
+            }
+        }
     }
 }

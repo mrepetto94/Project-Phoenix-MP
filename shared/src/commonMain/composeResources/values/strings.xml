@@ -157,6 +157,13 @@
     <string name="p1_day_no_rir">Save without RIR</string>
     <string name="p1_day_done">Set finished</string>
     <string name="p1_day_manual">Continue manually</string>
+    <string name="p1_watch_enable">Enable Watch controls</string>
+    <string name="p1_watch_disable">Use machine controls</string>
+    <string name="p1_watch_armed">Apple Watch · Stop verified</string>
+    <string name="p1_watch_intro">For wrist control, verify Stop on iPhone. Standard only, 2–10 kg per cable.</string>
+    <string name="p1_watch_live">Live Activity · Set the weight on the P1 Max.</string>
+    <string name="p1_watch_native">Digital Crown · Confirm the weight on your watch.</string>
+    <string name="p1_watch_hint">Enable Watch controls on iPhone</string>
     <string name="p1_day_live">Rest timer on Apple Watch</string>
     <string name="p1_day_physical">Physical controls</string>
     <string name="p1_day_remote">Phoenix remote</string>

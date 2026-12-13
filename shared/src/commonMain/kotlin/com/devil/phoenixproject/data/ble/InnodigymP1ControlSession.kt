@@ -19,10 +19,15 @@ import kotlin.time.Duration.Companion.seconds
 internal const val P1_SET_LIMIT_SECONDS = 180
 
 internal sealed interface InnodigymP1Action {
-    data class Configure(val mode: InnodigymP1Mode, val rawLoad: Int) : InnodigymP1Action
+    data class Configure(
+        val mode: InnodigymP1Mode,
+        val rawLoad: Int,
+        val valid: (() -> Boolean)? = null,
+        val previousDeciKg: Int? = null,
+    ) : InnodigymP1Action
     data object Start : InnodigymP1Action
     data class StartAt(val expectedRawLoad: Int, val extended: Boolean = false) : InnodigymP1Action
-    data class StartSet(val expectedRawLoad: Int, val physicalStopVerified: Boolean) : InnodigymP1Action
+    data class StartSet(val expectedRawLoad: Int, val physicalStopVerified: Boolean, val valid: (() -> Boolean)? = null) : InnodigymP1Action
     data object Stop : InnodigymP1Action
 }
 
@@ -62,6 +67,12 @@ internal suspend fun runInnodigymP1Control(
     readTelemetry: suspend () -> InnodigymP1Parser.WorkoutTelemetry,
     onState: (InnodigymP1ControlState) -> Unit,
     onLinkFailure: () -> Unit = {},
+    sendIfCurrent: suspend (ByteArray, () -> Boolean) -> Boolean = { frame, valid ->
+        if (valid()) {
+            send(frame)
+            true
+        } else false
+    },
 ) {
     var telemetry = initial
     var mayBeRunning = false
@@ -82,6 +93,7 @@ internal suspend fun runInnodigymP1Control(
         }) { "P1 Max did not confirm the requested state" }
     }
 
+    var stopRequested = false
     suspend fun stop() {
         stopping = true
         onState(state())
@@ -90,8 +102,10 @@ internal suspend fun runInnodigymP1Control(
         awaitTelemetry { it.isAtRest() }
         mayBeRunning = false
         stopping = false
-        while (actions.tryReceive().isSuccess) {
+        while (true) {
             // Inputs arriving during shutdown belong to the old set, never the next one.
+            val discarded = actions.tryReceive().getOrNull() ?: break
+            if (discarded == InnodigymP1Action.Stop) stopRequested = true
         }
     }
 
@@ -104,7 +118,8 @@ internal suspend fun runInnodigymP1Control(
 
     var manualStop = false
     fun interrupt(action: ChannelResult<InnodigymP1Action>) {
-        manualStop = action.getOrNull() == InnodigymP1Action.Stop && state().runningConfirmed
+        stopRequested = action.getOrNull() == InnodigymP1Action.Stop
+        manualStop = stopRequested && state().runningConfirmed
     }
 
     // Stop also preempts a start waiting in the paced writer. Once a start might
@@ -129,13 +144,19 @@ internal suspend fun runInnodigymP1Control(
         extended: Boolean = false,
         fullSet: Boolean = false,
         freshCheck: Boolean = true,
+        valid: (() -> Boolean)? = null,
     ) {
         if (extended && expectedRawLoad != 20) return
         fun matches() = state().canStart && telemetry.loadFieldsRaw[0] == expectedRawLoad
-        if (!matches()) return
+        if (!matches() || valid?.invoke() == false) return
         if (freshCheck) {
-            telemetry = unlessInterrupted(readTelemetry) ?: return
-            if (!matches()) return
+            telemetry = unlessInterrupted(readTelemetry) ?: run {
+                // The fresh read can consume a wrist Stop before Start is sent.
+                // Only acknowledge it after the same release check as an active set.
+                if (valid != null && stopRequested) stop()
+                return
+            }
+            if (!matches() || valid?.invoke() == false) return
         }
         manualStop = false
         mayBeRunning = true
@@ -148,8 +169,23 @@ internal suspend fun runInnodigymP1Control(
         withTimeoutOrNull(limit.seconds) {
             if (freshCheck) {
                 val queued = actions.tryReceive()
-                if (queued.isSuccess || queued.isClosed) return@withTimeoutOrNull
-                unlessInterrupted { send(InnodigymP1Control.start()) } ?: return@withTimeoutOrNull
+                if (queued.isSuccess || queued.isClosed) {
+                    if (valid != null) interrupt(queued)
+                    return@withTimeoutOrNull
+                }
+                val written = unlessInterrupted {
+                    val frame = InnodigymP1Control.start()
+                    if (valid != null) sendIfCurrent(frame, valid) else {
+                        send(frame)
+                        true
+                    }
+                } ?: return@withTimeoutOrNull
+                if (!written) {
+                    // The guarded writer explicitly declined the frame. A thrown
+                    // error or interrupted write still requires release below.
+                    mayBeRunning = false
+                    return@withTimeoutOrNull
+                }
             } else {
                 send(InnodigymP1Control.start())
             }
@@ -182,6 +218,7 @@ internal suspend fun runInnodigymP1Control(
             }
             check(telemetry.hasStandardLoad(expectedRawLoad)) { "P1 Max configuration changed before release" }
         }
+        if (!mayBeRunning) return
         stop()
         check(telemetry.hasStandardLoad(expectedRawLoad)) { "P1 Max configuration changed on release" }
         if (!fullSet && freshCheck && expectedRawLoad == 20 && manualStop) {
@@ -195,10 +232,25 @@ internal suspend fun runInnodigymP1Control(
             val next = nextAction()
             if (next?.isClosed == true) break
             val action = next?.getOrNull()
+            stopRequested = false
             when (action) {
                 is InnodigymP1Action.Configure -> {
-                    if (state().canConfigure) {
-                        send(InnodigymP1Control.configure(action.mode, action.rawLoad))
+                    val valid = action.valid
+                    val written = if (valid == null) {
+                        if (action.previousDeciKg == null && state().canConfigure) {
+                            send(InnodigymP1Control.configure(action.mode, action.rawLoad))
+                            true
+                        } else false
+                    } else if (action.previousDeciKg != null && action.mode == InnodigymP1Mode.Standard &&
+                        state().canStartSet && telemetry.hasStandardLoad(action.previousDeciKg) && valid()
+                    ) {
+                        // A manual change after the wrist snapshot wins, even if
+                        // the new load is also supported and both cables agree.
+                        telemetry = readTelemetry()
+                        state().canStartSet && telemetry.hasStandardLoad(action.previousDeciKg) &&
+                            valid() && sendIfCurrent(InnodigymP1Control.configure(action.mode, action.rawLoad), valid)
+                    } else false
+                    if (written) {
                         awaitTelemetry {
                             it.modeRaw == action.mode.code && it.secondModeRaw == action.mode.code &&
                                 it.loadFieldsRaw.take(2) == listOf(action.rawLoad, action.rawLoad) &&
@@ -210,13 +262,18 @@ internal suspend fun runInnodigymP1Control(
                 is InnodigymP1Action.StartAt -> runStandard(action.expectedRawLoad, extended = action.extended)
                 is InnodigymP1Action.StartSet -> {
                     if (action.physicalStopVerified && state().canStartSet) {
-                        runStandard(action.expectedRawLoad, fullSet = true)
+                        runStandard(action.expectedRawLoad, fullSet = true, valid = action.valid)
                     }
                 }
                 InnodigymP1Action.Stop -> stop()
                 null -> telemetry = readTelemetry()
             }
-            onState(state(action))
+            // A Stop consumed inside a guarded start/set never reaches nextAction().
+            // Its terminal result must retire the wrist's pending Stop.
+            val processed = if (action is InnodigymP1Action.StartSet && action.valid != null && stopRequested) {
+                InnodigymP1Action.Stop
+            } else action
+            onState(state(processed))
         }
     } catch (error: Exception) {
         // Warn before waiting for a best-effort Stop or disconnect. An independently

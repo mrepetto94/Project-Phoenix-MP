@@ -44,7 +44,7 @@ internal class InnodigymP1ControlTransport(
     clock: TimeSource = TimeSource.Monotonic,
 ) {
     private val stop = InnodigymP1Control.stop()
-    private val pacedSend = paceInnodigymP1Writes(clock) { frame ->
+    private val pacedSend = InnodigymP1PacedWriter(clock, prepare = { frame ->
         // Drain *after* pacing. A cancelled request can still deliver a notification
         // while waiting for this write. A dead stream must never prevent a Stop attempt.
         var pending = responses.tryReceive()
@@ -54,7 +54,12 @@ internal class InnodigymP1ControlTransport(
         }
         check(!pending.isClosed || frame.contentEquals(stop)) { "P1 Max notification stream ended" }
         currentCoroutineContext().ensureActive()
-        write(frame)
+    }, write = write)
+
+    suspend fun sendIfCurrent(frame: ByteArray, valid: () -> Boolean): Boolean {
+        // Stop must always use send(), including its acknowledgement check.
+        check(!frame.contentEquals(stop))
+        return pacedSend(frame, valid)
     }
 
     suspend fun send(frame: ByteArray) {
@@ -152,6 +157,7 @@ internal class InnodigymP1Diagnostics(
             val snapshot = readInnodigymP1Snapshot(transport::send, responses)
             runInnodigymP1Control(
                 snapshot.telemetry, actions, transport::send, transport::readTelemetry, onState, ::reportOnce,
+                sendIfCurrent = transport::sendIfCurrent,
             )
             InnodigymP1DiagnosticResult.Read(snapshot)
         }

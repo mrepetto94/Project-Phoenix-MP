@@ -1,0 +1,255 @@
+package com.devil.phoenixproject.presentation.screen
+
+import com.devil.phoenixproject.data.ble.InnodigymP1Action
+import com.devil.phoenixproject.data.ble.InnodigymP1ControlState
+import com.devil.phoenixproject.data.ble.InnodigymP1Mode
+import com.devil.phoenixproject.data.ble.InnodigymP1Parser
+import com.devil.phoenixproject.data.ble.P1ObservedLoad
+import com.devil.phoenixproject.data.ble.P1ObservedSet
+import kotlinx.coroutines.channels.Channel
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+
+class P1WristTest {
+    private val clock = TestTimeSource()
+    private val now = 1_000_000L
+    private val today = "2026-12-13"
+    private val labels = P1WristLabels("Row", "8 kg", "Enable", "Check", "Stop on machine")
+    private val standard = InnodigymP1Mode.Standard
+    private val trial = InnodigymP1Action.StartAt(20)
+    private val stop = InnodigymP1Action.Stop
+    private val day = P1DailyState(P1Turn(today, "Free", 60), P1Turn(today, "Guest", 90)).apply {
+        linked = true
+        idle = true
+        load = P1ObservedLoad(standard, 2)
+    }
+    private val wrist = P1Wrist(day, clock) { now }
+    private val saved = mutableListOf<String>()
+    private var serial = 0
+    private fun state() = wrist.snapshot(labels)
+    private fun send(action: String, vararg extras: Pair<String, String>, token: String = state()["token"].orEmpty(),
+                     id: String = "msg-${++serial}"): Boolean {
+        val fields = mapOf("action" to action, "id" to id, "token" to token) + extras
+        return wrist.receive(fields) { saved += it }
+    }
+
+    private fun report(
+        kg: Int = 2, running: Boolean = false, armed: Boolean = false, processed: InnodigymP1Action? = null,
+        otherKg: Int = kg,
+    ): Boolean {
+        val phase = if (running) 4 else 2
+        return wrist.observe(InnodigymP1ControlState(
+            InnodigymP1Parser.WorkoutTelemetry(
+                standard.code, listOf(kg * 10, otherKg * 10, 49, 49), listOf(0, 0), phase, phase,
+            ), mayBeRunning = running, processed = processed, setArmed = armed,
+        ))
+    }
+
+    private fun beginTrial(): Channel<InnodigymP1Action> {
+        wrist.enable()
+        val commands = wrist.begin()
+        assertFalse(report())
+        assertTrue(wrist.probe.checking)
+        wrist.probe.physicalReady = true
+        wrist.trial(trial)
+        assertEquals(trial, commands.tryReceive().getOrThrow())
+        assertFalse(report(running = true))
+        return commands
+    }
+
+    private fun arm(): Channel<InnodigymP1Action> {
+        val commands = beginTrial()
+        assertTrue(wrist.stop())
+        assertEquals(stop, commands.tryReceive().getOrThrow())
+        assertTrue(report(armed = true, processed = trial))
+        assertTrue(wrist.armed)
+        assertNull(day.review)
+        assertEquals(0, day.owner.index)
+        return commands
+    }
+
+    @Test fun watchCannotStartOrBypassThePhonePreflight() {
+        wrist.enable()
+        val commands = wrist.begin()
+        assertFalse(report())
+        assertEquals("0", state()["canStart"])
+        assertFalse(send("start", "kg" to "2"))
+        assertFalse(send("load", "kg" to "8"))
+        wrist.trial(trial)
+        assertTrue(commands.tryReceive().isFailure)
+        wrist.probe.physicalReady = true
+        wrist.trial(trial)
+        assertEquals(trial, commands.tryReceive().getOrThrow())
+        assertFalse(report(running = true))
+        assertEquals("1", state()["canStop"])
+        assertFalse(report(processed = trial))
+        assertTrue(wrist.preflight)
+        assertFalse(wrist.armed)
+        assertFalse(send("start", "kg" to "2"))
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test fun aFreshReportAndASeparateConfirmationAreRequiredWithinEightSeconds() {
+        val commands = arm()
+        val original = state().getValue("token")
+        assertFalse(send("confirm", "kg" to "2"))
+        assertTrue(send("prepare", "kg" to "2"))
+        val prepared = state().getValue("token")
+        assertNotEquals(original, prepared)
+        assertEquals("1", state()["canConfirm"])
+        assertFalse(send("start", "kg" to "2"))
+        assertFalse(send("confirm", "kg" to "2", token = original))
+        clock += 8.seconds
+        report(armed = true)
+        assertFalse(send("confirm", "kg" to "2", token = prepared))
+        assertEquals("0", state()["canConfirm"])
+        assertTrue(commands.tryReceive().isFailure)
+        assertTrue(send("prepare", "kg" to "2"))
+        assertTrue(send("confirm", "kg" to "2"))
+        val start = assertIs<InnodigymP1Action.StartSet>(commands.tryReceive().getOrThrow())
+        assertEquals(20, start.expectedRawLoad)
+        assertTrue(start.physicalStopVerified)
+        assertTrue(requireNotNull(start.valid).invoke())
+        clock += 1401.milliseconds
+        assertFalse(requireNotNull(start.valid).invoke())
+    }
+
+    @Test fun staleTelemetryAndStaleTokensBlockCommandsEvenAfterReconnection() {
+        val commands = arm()
+        val old = state().getValue("token")
+        clock += 1301.milliseconds
+        assertEquals("0", state()["canLoad"])
+        assertFalse(send("start", "kg" to "2"))
+        report(armed = true)
+        assertEquals("1", state()["canStart"])
+        assertFalse(send("load", "kg" to "3", token = old))
+        assertTrue(commands.tryReceive().isFailure)
+        val current = state().getValue("token")
+        wrist.close()
+        assertFalse(wrist.armed)
+        assertFalse(day.uncertain)
+        val reopened = arm()
+        assertFalse(send("start", "kg" to "2", token = current))
+        assertTrue(reopened.tryReceive().isFailure)
+    }
+
+    @Test fun bothCablesTheReadbackAndThePlannedLoadMustAgree() {
+        day.owner = P1Turn(today, "Free", 60, plan = P1Day(today, "a", "A", listOf(P1Prescription("Row", kg = 8))))
+        val commands = arm()
+        assertEquals("1", state()["canLoad"])
+        assertEquals("0", state()["canStart"])
+        assertFalse(send("start", "kg" to "2"))
+        assertFalse(send("start", "kg" to "8"))
+        assertFalse(send("load", "kg" to "1"))
+        assertFalse(send("load", "kg" to "11"))
+        assertTrue(send("load", "kg" to "8"))
+        val load = assertIs<InnodigymP1Action.Configure>(commands.tryReceive().getOrThrow())
+        assertEquals(80, load.rawLoad)
+        assertEquals(standard, load.mode)
+        assertFalse(send("start", "kg" to "8"))
+        report(kg = 8, armed = true, processed = load)
+        assertFalse(send("start", "kg" to "8"))
+        day.load = P1ObservedLoad(standard, 8)
+        report(kg = 8, armed = true, otherKg = 7)
+        assertFalse(send("start", "kg" to "8"))
+        report(kg = 8, armed = true)
+        assertFalse(send("start", "kg" to "7"))
+        assertTrue(send("start", "kg" to "8"))
+        assertIs<InnodigymP1Action.StartSet>(commands.tryReceive().getOrThrow())
+    }
+
+    @Test fun stopPreemptsAnInFlightStartEvenWithThePreviousRevision() {
+        val commands = arm()
+        val token = state().getValue("token")
+        assertTrue(send("start", "kg" to "2", token = token))
+        val start = assertIs<InnodigymP1Action.StartSet>(commands.tryReceive().getOrThrow())
+        assertNotEquals(token, state()["token"])
+        assertEquals("1", state()["canStop"])
+        assertTrue(send("stop", token = token))
+        assertFalse(requireNotNull(start.valid).invoke())
+        assertEquals(stop, commands.tryReceive().getOrThrow())
+        assertFalse(send("start", "kg" to "2"))
+        report(armed = true, processed = start)
+        assertNull(wrist.pending)
+        assertEquals("idle", state()["phase"])
+        assertTrue(commands.tryReceive().isFailure)
+    }
+
+    @Test fun disconnectWhileStartingCancelsTheActionAndRequiresAPhysicalCheck() {
+        val commands = arm()
+        assertTrue(send("start", "kg" to "2"))
+        val start = assertIs<InnodigymP1Action.StartSet>(commands.tryReceive().getOrThrow())
+        wrist.close()
+        assertTrue(day.uncertain)
+        assertFalse(requireNotNull(start.valid).invoke())
+        assertEquals("warning", state()["phase"])
+        assertFalse(send("start", "kg" to "2"))
+        assertFalse(report(armed = true))
+        assertTrue(commands.tryReceive().isClosed)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test fun onlySettledRepsCanBeCorrectedAndSavedOnce() {
+        val sample = P1ObservedSet(1, day.load, 0, 7000, 8, 8)
+        val review = P1Check(now, sample = sample)
+        day.review = review
+        assertEquals("0", state()["canSave"])
+        assertFalse(send("save", "reps" to "9", "rir" to "2"))
+        review.update(sample.copy(settled = true))
+        assertEquals("1", state()["canSave"])
+        for (invalid in listOf("0", "1000", "")) assertFalse(send("save", "reps" to invalid, "rir" to "2"))
+        assertFalse(send("save", "reps" to "9", "rir" to "5"))
+        assertEquals(8, review.reps)
+        val token = state().getValue("token")
+        assertTrue(send("save", "reps" to "9", "rir" to "4+", token = token, id = "confirmed"))
+        assertEquals(9, review.reps)
+        assertFalse(send("save", "reps" to "9", "rir" to "4+", token = token, id = "confirmed"))
+        assertFalse(send("save", "reps" to "9", "rir" to "4+", token = token))
+        assertEquals(listOf("4+"), saved)
+    }
+
+    @Test fun manualCountWithoutRirAndSkipAreScopedToTheCurrentSet() {
+        day.manualEntry(now)
+        val check = requireNotNull(day.review)
+        check.setKg("8")
+        assertNull(check.reps)
+        assertTrue(send("save", "reps" to "6", "rir" to ""))
+        assertEquals(listOf(""), saved)
+        assertEquals(6, check.reps)
+        day.review = null
+        day.owner.until = now + 30_000L
+        val rest = state()
+        assertEquals("rest", rest["phase"])
+        assertEquals(day.owner.until.toString(), rest["restEnd"])
+        assertTrue(send("skip", id = "skip"))
+        assertEquals(0L, day.owner.until)
+        day.owner.until = now + 40_000L
+        assertFalse(send("skip", id = "skip"))
+        assertFalse(send("skip", token = rest.getValue("token")))
+        assertEquals(now + 40_000L, day.owner.until)
+    }
+
+    @Test fun duoDisablesMotorControlsAndGuestTurnExposesNoSnapshot() {
+        day.guestName = "Guest"
+        wrist.enable()
+        assertFalse(wrist.enabled)
+        val owner = state()
+        assertEquals("0", owner["canStart"])
+        day.swap()
+        assertTrue(day.guestTurn)
+        assertEquals(mapOf("phase" to "offline"), state())
+        assertFalse(send("start", "kg" to "2", token = owner.getValue("token")))
+        assertFalse(send("skip"))
+        assertFalse(send("stop"))
+        assertFalse(send("save", "reps" to "8", "rir" to "1"))
+        assertTrue(saved.isEmpty())
+    }
+}

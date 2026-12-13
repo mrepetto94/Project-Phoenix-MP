@@ -285,7 +285,7 @@ internal fun P1RemoteTrainingScreen(
             return@P1PanelFrame
         }
         if (workout.checking) {
-            P1StopCheck(workout, ::send)
+            P1StopCheck(workout, send = ::send)
             return@P1PanelFrame
         }
         if (plan != null && set == null) {
@@ -403,7 +403,9 @@ internal fun P1ReleaseWarning(onClose: () -> Unit) {
 }
 
 @Composable
-internal fun P1StopCheck(workout: P1WorkoutState, send: (InnodigymP1Action) -> Unit) {
+internal fun P1StopCheck(
+    workout: P1WorkoutState, onCancel: () -> Unit = workout::cancelCheck, send: (InnodigymP1Action) -> Unit,
+) {
     val state = workout.machine ?: return
     val ready = workout.ready
     val matched = state.matches(InnodigymP1Mode.Standard, 20)
@@ -431,7 +433,7 @@ internal fun P1StopCheck(workout: P1WorkoutState, send: (InnodigymP1Action) -> U
             Modifier.fillMaxWidth(), enabled = ready && workout.physicalReady,
             style = PhoenixButtonStyle.Primary, height = 58.dp)
     }
-    TextButton(onClick = workout::cancelCheck, enabled = workout.pending == null, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onCancel, enabled = workout.pending == null, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(Res.string.action_back))
     }
 }

@@ -167,6 +167,13 @@
     <string name="p1_day_no_rir">Opslaan zonder RIR</string>
     <string name="p1_day_done">Set klaar</string>
     <string name="p1_day_manual">Handmatig doorgaan</string>
+    <string name="p1_watch_enable">Watch-bediening inschakelen</string>
+    <string name="p1_watch_disable">Bediening op het apparaat gebruiken</string>
+    <string name="p1_watch_armed">Apple Watch · Stop getest</string>
+    <string name="p1_watch_intro">Test Stop op je iPhone voordat je vanaf je pols start. Alleen Standaard, 2–10 kg per kabel.</string>
+    <string name="p1_watch_live">Live activiteit · Stel het gewicht in op de P1 Max.</string>
+    <string name="p1_watch_native">Digital Crown · Bevestig het gewicht op je Watch.</string>
+    <string name="p1_watch_hint">Schakel Watch-bediening in op je iPhone</string>
     <string name="p1_day_live">Rusttimer op Apple Watch</string>
     <string name="p1_day_physical">Fysieke knoppen</string>
     <string name="p1_day_remote">Phoenix-afstandsbediening</string>

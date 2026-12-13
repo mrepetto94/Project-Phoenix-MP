@@ -1,9 +1,9 @@
 import ActivityKit
+import AppIntents
 import Foundation
 import SwiftUI
 import WidgetKit
 
-/// No buttons or motor controls. A wrist can be out of range during an effort.
 /// The system draws a countdown from a single deadline, without polling the phone.
 private struct RestTime: View {
     let end: Date?
@@ -28,7 +28,8 @@ private struct P1Glance: View {
 
     var body: some View {
         let small = family == .small
-        if context.isStale {
+        let control = context.state.control
+        if context.isStale && control?.action != "stop" {
             Image(systemName: "iphone")
                 .font(.headline)
                 .frame(maxWidth: .infinity)
@@ -41,17 +42,35 @@ private struct P1Glance: View {
                         .minimumScaleFactor(0.8)
                         .privacySensitive()
                     Spacer(minLength: 0)
-                    RestTime(end: context.state.restUntil)
-                        .font(small ? .headline : .title2.bold())
-                        .foregroundStyle(.tint)
-                        .frame(width: small ? 55 : 78, alignment: .trailing)
+                    if context.state.restUntil != nil || control == nil {
+                        RestTime(end: context.state.restUntil)
+                            .font(small ? .headline : .title2.bold())
+                            .foregroundStyle(.tint)
+                            .frame(width: small ? 55 : 78, alignment: .trailing)
+                    }
                 }
-                Text(verbatim: context.state.target)
-                    .font(small ? .caption : .subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .privacySensitive()
+                if !small || control == nil {
+                    Text(verbatim: context.state.target)
+                        .font(small ? .caption : .subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .privacySensitive()
+                }
+                if let control {
+                    Button(intent: P1ActivityIntent(control, activityID: context.activityID)) {
+                        Text(verbatim: control.label)
+                            .font(small ? .caption.bold() : .headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                            .privacySensitive()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(control.action == "stop" ? Color.red : Color.accentColor)
+                    .controlSize(small ? .small : .regular)
+                    .id(control)
+                }
             }
             .padding(small ? 0 : 14)
         }

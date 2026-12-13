@@ -164,6 +164,13 @@
     <string name="p1_day_no_rir">Salva senza RIR</string>
     <string name="p1_day_done">Serie finita</string>
     <string name="p1_day_manual">Continua a mano</string>
+    <string name="p1_watch_enable">Abilita comandi Watch</string>
+    <string name="p1_watch_disable">Usa i comandi della macchina</string>
+    <string name="p1_watch_armed">Apple Watch · Stop verificato</string>
+    <string name="p1_watch_intro">Per avviare dal polso, verifica Stop su iPhone. Solo Standard, 2–10 kg per cavo.</string>
+    <string name="p1_watch_live">Attività in tempo reale · Imposta il peso sulla P1 Max.</string>
+    <string name="p1_watch_native">Digital Crown · Conferma il peso sul Watch.</string>
+    <string name="p1_watch_hint">Abilita i comandi Watch su iPhone</string>
     <string name="p1_day_live">Recupero su Apple Watch</string>
     <string name="p1_day_physical">Comandi fisici</string>
     <string name="p1_day_remote">Telecomando Phoenix</string>

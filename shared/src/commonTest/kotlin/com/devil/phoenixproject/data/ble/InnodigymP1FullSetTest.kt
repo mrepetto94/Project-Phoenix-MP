@@ -103,6 +103,54 @@ class InnodigymP1FullSetTest {
         reconnected.finish()
     }
 
+    @Test fun wristStopReportsTerminalStopAfterReleaseAndAllowsAnotherSet() = runTest {
+        val rig = Rig(this)
+        val wrist = InnodigymP1Action.StartSet(20, true) { true }
+        rig.arm()
+        repeat(2) {
+            rig.send(wrist)
+            assertTrue(rig.latest.runningConfirmed)
+            rig.send(stop)
+            assertTrue(rig.latest.canStartSet)
+            assertEquals(stop, rig.latest.processed)
+        }
+        rig.finish()
+    }
+
+    @Test fun wristStopDuringFreshReadDoesNotAuthorizeAStartOrLeaveStopPending() = runTest {
+        val rig = Rig(this)
+        rig.arm()
+        var first = true
+        rig.read = {
+            if (first) {
+                first = false
+                awaitCancellation()
+            }
+            rig.sample()
+        }
+        rig.send(InnodigymP1Action.StartSet(20, true) { true })
+        rig.send(stop)
+        assertEquals(1, rig.starts.size)
+        assertTrue(rig.latest.canConfigure)
+        assertEquals(stop, rig.latest.processed)
+        rig.finish()
+    }
+
+    @Test fun wristRevokedDuringFreshReadNeverStarts() = runTest {
+        val rig = Rig(this)
+        rig.arm()
+        var valid = true
+        rig.read = {
+            valid = false
+            rig.sample()
+        }
+        val wrist = InnodigymP1Action.StartSet(20, true) { valid }
+        rig.send(wrist)
+        assertEquals(1, rig.starts.size)
+        assertEquals(wrist, rig.latest.processed)
+        rig.finish()
+    }
+
     @Test fun neitherExpiryNorIdleStopNorManualStopAtHigherLoadArmsASet() = runTest {
         val rig = Rig(this)
         rig.send(trial)

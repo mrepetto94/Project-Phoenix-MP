@@ -34,6 +34,9 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 150
+    env:
+      P1_BUILD: '2025122917'
+      P1_BUNDLE: com.devil.phoenixproject.p1diagnostics
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -62,6 +65,22 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "Device framework mode: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and check the watchOS companion
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project iosApp/PhoenixApp/PhoenixApp.xcodeproj \
+            -scheme P1Watch -configuration Release \
+            -destination 'generic/platform=watchOS' \
+            -derivedDataPath "$RUNNER_TEMP/phoenix-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            PHOENIX_APP_BUNDLE_ID="$P1_BUNDLE" CURRENT_PROJECT_VERSION="$P1_BUILD"
+          watch="$RUNNER_TEMP/phoenix-derived/Build/Products/Release-watchos/P1Watch.app"
+          test -s "$watch/P1Watch"
+          test -s "$watch/Assets.car"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :WKApplication' "$watch/Info.plist")" = true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$watch/Info.plist")" = "$P1_BUNDLE"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$watch/Info.plist")" = "$P1_BUNDLE.watchkitapp"
       - name: Reuse an identical iOS framework and matching resources
         id: framework
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -111,21 +130,27 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/phoenix-derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            PHOENIX_APP_BUNDLE_ID=com.devil.phoenixproject.p1diagnostics CURRENT_PROJECT_VERSION=2025122916
+            PHOENIX_APP_BUNDLE_ID="$P1_BUNDLE" CURRENT_PROJECT_VERSION="$P1_BUILD"
           app="$RUNNER_TEMP/phoenix-derived/Build/Products/Release-iphoneos/PhoenixApp.app"
           test -s "$app/PhoenixApp"
           activity="$RUNNER_TEMP/phoenix-derived/Build/Products/Release-iphoneos/P1Activity.appex"
           test -s "$activity/P1Activity"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$activity/Info.plist")" = com.devil.phoenixproject.p1diagnostics.P1Activity
-          mkdir -p "$app/PlugIns"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$activity/Info.plist")" = "$P1_BUNDLE.P1Activity"
+          mkdir -p "$app/PlugIns" "$app/Watch"
           ditto "$activity" "$app/PlugIns/P1Activity.appex"
+          ditto "$RUNNER_TEMP/phoenix-derived/Build/Products/Release-watchos/P1Watch.app" "$app/Watch/P1Watch.app"
           test -d "$app/compose-resources/composeResources"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Phoenix P1 Test' "$app/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.devil.phoenixproject.p1diagnostics
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$P1_BUNDLE"
           mkdir -p "$RUNNER_TEMP/Payload"
           ditto "$app" "$RUNNER_TEMP/Payload/PhoenixApp.app"
           packaged_app="$RUNNER_TEMP/Payload/PhoenixApp.app"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2025122916' "$packaged_app/Info.plist"
+          test -s "$packaged_app/Watch/P1Watch.app/P1Watch"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$packaged_app/Info.plist")
+          for item in "$packaged_app" "$packaged_app/Watch/P1Watch.app" "$packaged_app/PlugIns/P1Activity.appex"; do
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$item/Info.plist")" = "$P1_BUILD"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$item/Info.plist")" = "$version"
+          done
           chmod u+w "$packaged_app/Frameworks/ConnectIQ.framework/ConnectIQ"
           ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/PhoenixP1Diagnostics.ipa"
       - name: Encrypt device artifact

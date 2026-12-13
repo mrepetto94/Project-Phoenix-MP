@@ -104,7 +104,7 @@ class InnodigymP1ControlSessionTest {
     @Test
     fun nextWriteWaitsForTheCapturedCommandInterval() = runTest {
         val writesAt = mutableListOf<Long>()
-        val send = paceInnodigymP1Writes(testScheduler.timeSource) { writesAt.add(testScheduler.currentTime) }
+        val send = InnodigymP1PacedWriter(testScheduler.timeSource) { writesAt.add(testScheduler.currentTime) }
         send(InnodigymP1Control.configure(InnodigymP1Mode.Eccentric, 100))
         send(InnodigymP1Parser.WORKOUT_TELEMETRY_REQUEST)
         assertEquals(listOf(0L, 300L), writesAt)
