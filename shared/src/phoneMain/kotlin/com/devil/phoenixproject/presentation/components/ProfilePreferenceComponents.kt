@@ -2,6 +2,9 @@ package com.devil.phoenixproject.presentation.components
 
 import com.devil.phoenixproject.presentation.util.isCompactAccessibilityLayout
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.BorderStroke
@@ -84,6 +87,30 @@ import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 import projectphoenix.shared.generated.resources.*
 
+/** Compose optional controls only on demand. Preserve the open section on back navigation. */
+@Composable
+internal fun OptionalSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by rememberSaveable(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    val status = stringResource(if (expanded) Res.string.external_cd_expanded else Res.string.external_cd_collapsed)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.RowSpacing),
+    ) {
+        PhoenixNavRow(
+            title = title,
+            endIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            modifier = Modifier.semantics { stateDescription = status },
+            onClick = { expanded = !expanded },
+        )
+        if (expanded) content()
+    }
+}
+
 @Composable
 fun ProfilePreferenceSections(
     profileId: String,
@@ -119,67 +146,72 @@ fun ProfilePreferenceSections(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing),
         ) {
-        MeasurementsPreferenceCard(
-            profileId = profileId,
-            core = core,
-            importedBodyWeightMeasuredAt = importedBodyWeightMeasuredAt,
-            enabled = ProfilePreferenceSection.CORE !in busySections,
-            onCoreChange = onCoreChange,
-        )
-        // Issue #1227: custom equipment stays its own entry immediately after the Equipment
-        // rack (signoff B11).
-        Column {
-            PhoenixSectionTitle(stringResource(Res.string.label_equipment))
-            Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.RowSpacing)) {
-                val rackManageLabel = stringResource(Res.string.equipment_rack_manage)
-                PhoenixNavRow(
-                    title = stringResource(Res.string.equipment_rack_title),
-                    detail = "${rack.items.count { it.enabled }}/${rack.items.size}",
-                    leadingIcon = Icons.Default.FitnessCenter,
-                    onClick = onManageEquipmentRack,
-                    modifier = Modifier.semantics { onClick(label = rackManageLabel, action = null) },
-                )
-                val customManageLabel = stringResource(Res.string.custom_equipment_manage)
-                PhoenixNavRow(
-                    title = stringResource(Res.string.custom_equipment_title),
-                    detail = "${customEquipment.items.size}/24",
-                    leadingIcon = Icons.Default.FitnessCenter,
-                    onClick = onManageCustomEquipment,
-                    modifier = Modifier.semantics { onClick(label = customManageLabel, action = null) },
-                )
-            }
-        }
-        WorkoutPreferenceCard(
-            workout = workout,
-            busySections = busySections,
-            onWorkoutChange = onWorkoutChange,
-        )
-        LedPreferenceCard(
-            profileId = profileId,
-            led = led,
-            busySections = busySections,
-            isConnected = isConnected,
-            discoModeActive = discoModeActive,
-            onLedChange = onLedChange,
-            onUnlockDiscoMode = onUnlockDiscoMode,
-            onDiscoModeToggle = onDiscoModeToggle,
-        )
-        VbtPreferenceCard(
-            profileId = profileId,
-            vbt = vbt,
-            localSafety = localSafety,
-            busySections = busySections,
-            onVbtChange = onVbtChange,
-            onRequestAdultsOnlyConfirmation = onRequestAdultsOnlyConfirmation,
-            onUnlockDominatrixMode = onUnlockDominatrixMode,
-        )
+            MeasurementsPreferenceCard(
+                profileId = profileId,
+                core = core,
+                importedBodyWeightMeasuredAt = importedBodyWeightMeasuredAt,
+                enabled = ProfilePreferenceSection.CORE !in busySections,
+                onCoreChange = onCoreChange,
+            )
             SafetyPreferenceCard(
-            profileId = profileId,
-            localSafety = localSafety,
-            voiceStopEnabled = workout.voiceStopEnabled,
+                profileId = profileId,
+                localSafety = localSafety,
+                voiceStopEnabled = workout.voiceStopEnabled,
                 busySections = busySections,
                 onLocalSafetyChange = onLocalSafetyChange,
+                onVoiceStopChange = { onWorkoutChange(workout.copy(voiceStopEnabled = it)) },
             )
+            OptionalSection(stringResource(Res.string.profile_training_settings)) {
+                WorkoutPreferenceCard(
+                    workout = workout,
+                    busySections = busySections,
+                    onWorkoutChange = onWorkoutChange,
+                )
+            }
+            // Issue #1227: custom equipment stays its own entry immediately after the Equipment
+            // rack (signoff B11).
+            Column {
+                PhoenixSectionTitle(stringResource(Res.string.label_equipment))
+                Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.RowSpacing)) {
+                    val rackManageLabel = stringResource(Res.string.equipment_rack_manage)
+                    PhoenixNavRow(
+                        title = stringResource(Res.string.equipment_rack_title),
+                        detail = "${rack.items.count { it.enabled }}/${rack.items.size}",
+                        leadingIcon = Icons.Default.FitnessCenter,
+                        onClick = onManageEquipmentRack,
+                        modifier = Modifier.semantics { onClick(label = rackManageLabel, action = null) },
+                    )
+                    val customManageLabel = stringResource(Res.string.custom_equipment_manage)
+                    PhoenixNavRow(
+                        title = stringResource(Res.string.custom_equipment_title),
+                        detail = "${customEquipment.items.size}/24",
+                        leadingIcon = Icons.Default.FitnessCenter,
+                        onClick = onManageCustomEquipment,
+                        modifier = Modifier.semantics { onClick(label = customManageLabel, action = null) },
+                    )
+                }
+            }
+            OptionalSection(stringResource(Res.string.profile_machine_extras)) {
+                LedPreferenceCard(
+                    profileId = profileId,
+                    led = led,
+                    busySections = busySections,
+                    isConnected = isConnected,
+                    discoModeActive = discoModeActive,
+                    onLedChange = onLedChange,
+                    onUnlockDiscoMode = onUnlockDiscoMode,
+                    onDiscoModeToggle = onDiscoModeToggle,
+                )
+                VbtPreferenceCard(
+                    profileId = profileId,
+                    vbt = vbt,
+                    localSafety = localSafety,
+                    busySections = busySections,
+                    onVbtChange = onVbtChange,
+                    onRequestAdultsOnlyConfirmation = onRequestAdultsOnlyConfirmation,
+                    onUnlockDominatrixMode = onUnlockDominatrixMode,
+                )
+            }
         }
     }
 }
@@ -428,13 +460,6 @@ private fun WorkoutPreferenceCard(
             checked = workout.weightSuggestionsEnabled,
             enabled = enabled,
             onCheckedChange = { onWorkoutChange(workout.copy(weightSuggestionsEnabled = it)) },
-        )
-        PreferenceSwitchRow(
-            label = stringResource(Res.string.settings_voice_stop_enable),
-            supporting = stringResource(Res.string.settings_voice_stop_description),
-            checked = workout.voiceStopEnabled,
-            enabled = enabled,
-            onCheckedChange = { onWorkoutChange(workout.copy(voiceStopEnabled = it)) },
         )
     }
 }
@@ -731,6 +756,7 @@ private fun SafetyPreferenceCard(
     profileId: String,
     localSafety: ProfileLocalSafetyPreferences,
     voiceStopEnabled: Boolean,
+    onVoiceStopChange: (Boolean) -> Unit,
     busySections: Set<ProfilePreferenceSection>,
     onLocalSafetyChange: (ProfileLocalSafetyPreferences) -> Long?,
 ) {
@@ -743,6 +769,13 @@ private fun SafetyPreferenceCard(
     LaunchedEffect(profileId, authoritativeSafeWord) { safeWordDraft = authoritativeSafeWord }
 
     PreferenceSection(title = stringResource(Res.string.profile_safety)) {
+        PreferenceSwitchRow(
+            label = stringResource(Res.string.settings_voice_stop_enable),
+            supporting = stringResource(Res.string.settings_voice_stop_description),
+            checked = voiceStopEnabled,
+            enabled = ProfilePreferenceSection.WORKOUT !in busySections,
+            onCheckedChange = onVoiceStopChange,
+        )
         OutlinedTextField(
             safeWordDraft,
             { safeWordDraft = it.take(40) },

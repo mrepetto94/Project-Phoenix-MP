@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- French (Français) -->
 <resources>
+    <string name="p1_back_to_setup">Revenir aux réglages de la série</string>
     <string name="p1_reported_load">Sur la P1 Max • %1$d kg par câble • %2$s</string>
     <string name="p1_awaiting_machine">En attente de la P1 Max…</string>
     <string name="p1_matches_machine">Identique à la P1 Max</string>
@@ -131,6 +132,14 @@
     <string name="settings_language">Langue</string>
     <string name="settings_language_help">Aidez à améliorer les traductions</string>
     <string name="p1_whole_routine">Commence à la première série de la routine. Les modifications de cet écran ne s’appliquent pas.</string>
+    <string name="profile_machine_extras">Éclairage, vitesse et guidage vocal</string>
+    <string name="profile_exercise_and_badges">Historique des exercices et succès</string>
+    <string name="profile_training_settings">Durées, sons et suggestions</string>
+    <string name="settings_accessories">Fréquence cardiaque et Garmin</string>
+    <string name="settings_storage_tools">Nettoyer ou supprimer les données</string>
+    <string name="settings_about_project">À propos du projet</string>
+    <string name="progress_tools">Importer ou évaluer sa force</string>
+    <string name="progress_more_charts">Plus de graphiques</string>
     <string name="p1_choose_trainer">Choisir la machine</string>
     <string name="p1_other_trainer">Autre machine</string>
     <string name="p1_free">Entraînement libre</string>
@@ -481,11 +490,11 @@
     <!-- ==================== Ghost Racing ==================== -->
 
     <!-- ==================== Issue 1: AnalyticsScreen ==================== -->
-    <string name="analytics_progress">Progrès</string>
+    <string name="analytics_progress">Records</string>
     <string name="analytics_personal_records">Records personnels</string>
     <string name="analytics_no_prs_title">Pas encore de RP</string>
     <string name="analytics_no_prs_message">Terminez des entraînements pour établir des records personnels !</string>
-    <string name="analytics_dashboard">Tableau de bord</string>
+    <string name="analytics_dashboard">Tendances</string>
     <string name="analytics_history">Historique</string>
 
     <!-- ==================== Issue 2: SmartInsightsTab ==================== -->
@@ -634,7 +643,7 @@
     <string name="cd_rest_day">Jour de repos</string>
 
     <!-- Stats / Analytics -->
-    <string name="cd_analytics">Analyse</string>
+    <string name="cd_analytics">Progrès</string>
     <string name="cd_achievements">Succès</string>
     <string name="cd_earned">Obtenu</string>
     <string name="cd_streak">Série de jours</string>
@@ -650,7 +659,7 @@
     <string name="cd_confetti">Confettis de célébration</string>
     <string name="cd_phoenix_logo">Logo Phoenix</string>
     <string name="cd_delete_workout">Supprimer l'entraînement</string>
-    <string name="cd_home">Accueil</string>
+    <string name="cd_home">Entraînement</string>
     <string name="single_exercise_unavailable">L'exercice n'est plus disponible</string>
 
     <string name="settings_voice_stop_description">Dites votre mot de sécurité pendant un entraînement pour arrêter la série immédiatement</string>
@@ -1295,8 +1304,8 @@
     <string name="insights_workload_intensity_so_what">Lorsque le poids max augmente alors que le volume baisse, envisagez une séance de récupération plus légère.</string>
     <string name="insights_volume_history_so_what">Augmentez le volume progressivement (5 à 10 % par semaine) pour éviter la fatigue excessive.</string>
     <string name="insights_mode_dist_so_what">Utilisez la répartition des modes pour vérifier la variété entre Echo, Old School et les modes spécialisés.</string>
-    <string name="insights_no_insights_title">Pas encore d'analyses</string>
-    <string name="insights_no_insights_message">Terminez des entraînements pour débloquer les analyses</string>
+    <string name="insights_no_insights_title">Votre premier entraînement</string>
+    <string name="insights_no_insights_message">Enregistrez un entraînement pour voir ici les séries, les répétitions et les charges.</string>
     <string name="smart_insights_readiness_title">Préparation à l'entraînement</string>
     <string name="smart_insights_readiness_time">Aigu 7 j vs Chronique 28 j</string>
     <string name="smart_insights_readiness_so_what">Ajustez l'intensité ou privilégiez la récupération lorsque la préparation baisse.</string>
@@ -2379,12 +2388,9 @@
     <string name="power_loss_rom_untrusted">Indisponible, référence non établie</string>
     <string name="power_loss_rom_percent_of_reference">%1$d % de la référence</string>
     <string name="power_loss_trigger_only_row">Tentative de travail %1$d • observation déclencheuse, aucune répétition terminée enregistrée</string>
-    <string name="tab_stats">Stats</string>
-    <string name="tab_insights">Conseils</string>
-    <string name="tab_home">Accueil</string>
-    <string name="tab_settings">Réglages</string>
-    <string name="home_dial_today">Jour</string>
-    <string name="home_dial_week">Jours d’entraînement cette semaine : %1$d.</string>
+    <string name="tab_stats">Progrès</string>
+    <string name="tab_home">Entraînement</string>
+    <string name="home_dial_today">Aujourd’hui</string>
     <string name="home_free_hint">Choisis le poids et le mode après la connexion.</string>
     <string name="home_routine_hint">Prépare tes exercices et tes séries.</string>
     <string name="home_change_routine">Changer de séance</string>
@@ -2392,4 +2398,7 @@
     <string name="home_start_phoenix_cycle">Lancer le cycle sur Phoenix Trainer</string>
     <string name="home_p1_saved_plan">Routine enregistrée sans les ajustements du cycle.</string>
     <string name="home_choose_p1_plan">Ou choisis une routine enregistrée pour la P1 Max.</string>
+    <string name="home_pick_routine">Choisir une routine</string>
+    <string name="home_recent_choice">Choisir %1$s</string>
+    <string name="home_justlift_hint">Pour Phoenix Trainer.</string>
 </resources>

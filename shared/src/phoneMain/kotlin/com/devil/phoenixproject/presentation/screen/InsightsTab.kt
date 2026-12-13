@@ -6,7 +6,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.FlowRow
 import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
 import com.devil.phoenixproject.presentation.components.PhoenixMutedText
-import com.devil.phoenixproject.presentation.components.PhoenixButton
+import com.devil.phoenixproject.presentation.components.OptionalSection
 import com.devil.phoenixproject.presentation.components.PhoenixFilterPill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
@@ -50,7 +49,7 @@ import com.devil.phoenixproject.ui.theme.Spacing
 import org.jetbrains.compose.resources.stringResource
 import projectphoenix.shared.generated.resources.Res
 import projectphoenix.shared.generated.resources.empty_no_history_period
-import projectphoenix.shared.generated.resources.import_workout_csv
+import projectphoenix.shared.generated.resources.progress_more_charts
 import projectphoenix.shared.generated.resources.insights_consistency_so_what
 import projectphoenix.shared.generated.resources.insights_consistency_time
 import projectphoenix.shared.generated.resources.insights_mode_dist_so_what
@@ -98,7 +97,6 @@ fun InsightsTab(
     exerciseRepository: ExerciseRepository,
     modifier: Modifier = Modifier,
     weightUnit: WeightUnit = WeightUnit.KG,
-    onImport: (() -> Unit)? = null,
 ) {
     var selectedPeriod by remember { mutableStateOf(HistoryTimePeriod.ALL) }
 
@@ -131,7 +129,7 @@ fun InsightsTab(
         verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing),
     ) {
         if (prs.isEmpty() && workoutSessions.isEmpty()) {
-            item { FirstTrainingInsight(onImport = onImport) }
+            item { FirstTrainingInsight() }
             return@LazyColumn
         }
 
@@ -150,31 +148,12 @@ fun InsightsTab(
             }
         }
 
-        // Muscle Balance Radar Chart
-        if (prs.isNotEmpty()) {
-            item {
-                InsightWithTakeaway(
-                    stringResource(Res.string.insights_performance_trends_time),
-                    stringResource(Res.string.insights_performance_trends_so_what),
-                ) {
-                    MuscleBalanceRadarCard(personalRecords = prs, exerciseRepository = exerciseRepository)
-                }
-            }
+        if (workoutSessions.isEmpty()) {
+            item { MuscleBalanceRadarCard(personalRecords = prs, exerciseRepository = exerciseRepository) }
+            return@LazyColumn
         }
 
-        if (workoutSessions.isEmpty()) return@LazyColumn
-
-        item {
-            InsightWithTakeaway(
-                stringResource(Res.string.insights_consistency_time),
-                stringResource(Res.string.insights_consistency_so_what),
-            ) {
-                ConsistencyGaugeCard(workoutSessions = workoutSessions)
-            }
-        }
-
-        // The week, PRs and consistency above have fixed windows. Only the charts below
-        // follow the period selection, so keep this control next to the data it changes.
+        // Keep the filter with the charts it controls. The optional summaries below use fixed windows.
         item {
             ResponsiveCardWrapper {
                 HistoryPeriodPills(selected = selectedPeriod, onSelect = { selectedPeriod = it })
@@ -201,20 +180,40 @@ fun InsightsTab(
                     TotalVolumeCard(workoutSessions = filteredSessions, weightUnit = weightUnit)
                 }
             }
-
-            // Workout mode breakdown
-            item {
-                InsightWithTakeaway(
-                    selectedPeriod.label,
-                    stringResource(Res.string.insights_mode_dist_so_what),
-                ) {
-                    WorkoutModeDistributionCard(workoutSessions = filteredSessions)
-                }
-            }
         } else {
             item {
                 ResponsiveCardWrapper {
                     PhoenixMutedText(stringResource(Res.string.empty_no_history_period, selectedPeriod.label))
+                }
+            }
+        }
+
+        item {
+            OptionalSection(
+                title = stringResource(Res.string.progress_more_charts),
+                modifier = Modifier.widthIn(max = PhoenixScreenDefaults.MaxContentWidth),
+            ) {
+                if (filteredSessions.isNotEmpty()) {
+                    InsightWithTakeaway(
+                        selectedPeriod.label,
+                        stringResource(Res.string.insights_mode_dist_so_what),
+                    ) {
+                        WorkoutModeDistributionCard(workoutSessions = filteredSessions)
+                    }
+                }
+                InsightWithTakeaway(
+                    stringResource(Res.string.insights_consistency_time),
+                    stringResource(Res.string.insights_consistency_so_what),
+                ) {
+                    ConsistencyGaugeCard(workoutSessions = workoutSessions)
+                }
+                if (prs.isNotEmpty()) {
+                    InsightWithTakeaway(
+                        stringResource(Res.string.insights_performance_trends_time),
+                        stringResource(Res.string.insights_performance_trends_so_what),
+                    ) {
+                        MuscleBalanceRadarCard(personalRecords = prs, exerciseRepository = exerciseRepository)
+                    }
                 }
             }
         }
@@ -225,7 +224,6 @@ fun InsightsTab(
 @Composable
 internal fun FirstTrainingInsight(
     modifier: Modifier = Modifier,
-    onImport: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -254,14 +252,6 @@ internal fun FirstTrainingInsight(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        if (onImport != null) {
-            PhoenixButton(
-                label = stringResource(Res.string.import_workout_csv),
-                onClick = onImport,
-                icon = Icons.Default.FileUpload,
-                modifier = Modifier.padding(top = Spacing.medium),
-            )
-        }
     }
 }
 

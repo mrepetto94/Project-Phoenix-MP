@@ -119,7 +119,6 @@ class P1RestRenderTest {
                     Modifier.verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding),
                     verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.RowSpacing),
                 ) {
-                    P1MachineReadout(machine.value)
                     P1LoadControls(
                         machine.value, null, !applying.value,
                         send = { commands.add(it); applying.value = true },
@@ -128,19 +127,20 @@ class P1RestRenderTest {
                 }
             }
         }
-        val start = rule.onNodeWithText("Avvia · max 10 s")
+        fun start() = rule.onNodeWithText("Avvia · max 10 s")
         rule.onNodeWithText("Come sulla P1 Max").assertIsDisplayed()
-        start.assertIsEnabled()
+        start().assertIsEnabled()
+        rule.onNodeWithText("Sulla P1 Max", substring = true).assertDoesNotExist()
         rule.onNodeWithContentDescription("Aumenta peso").performClick()
         assertTrue(commands.isEmpty())
         rule.onNodeWithText("Sulla P1 Max • 6 kg per cavo", substring = true).assertIsDisplayed()
         rule.onNodeWithText("7", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Da applicare").assertIsDisplayed()
-        start.assertIsNotEnabled()
+        start().assertDoesNotExist()
         rule.saveScreen("p1-draft.png")
         rule.onNodeWithText("Applica").performClick()
         rule.onNodeWithText("In attesa della P1 Max…").assertIsDisplayed()
-        start.assertIsNotEnabled()
+        start().assertDoesNotExist()
         rule.runOnIdle {
             assertEquals(1, commands.size)
             assertEquals(InnodigymP1Action.Configure(InnodigymP1Mode.Standard, 70), commands.single())
@@ -149,11 +149,11 @@ class P1RestRenderTest {
         }
         rule.onNodeWithText("Come sulla P1 Max").assertDoesNotExist()
         rule.onNodeWithText("Connessione interrotta", substring = true).assertIsDisplayed()
-        start.assertIsNotEnabled()
+        start().assertDoesNotExist()
         rule.runOnIdle { machine.value = idle(70) }
         rule.onNodeWithText("Come sulla P1 Max").assertIsDisplayed()
         rule.onNodeWithText("Applica").assertDoesNotExist()
-        start.assertIsEnabled()
+        start().assertIsEnabled()
         assertEquals(1, commands.size)
     }
 
@@ -187,7 +187,6 @@ class P1RestRenderTest {
                 routineName = null, stopEnabled = true,
                 onStop = { stops++ }, onDismiss = { dismissals++ },
             ) {
-                P1MachineReadout(state)
                 P1LoadControls(state, null, true, { sent.add(it) }) { _, _ -> }
             }
         }
@@ -196,11 +195,83 @@ class P1RestRenderTest {
         rule.onNodeWithContentDescription("Gewicht erhöhen").performClick()
         rule.onNodeWithText("Noch nicht übernommen").assertIsDisplayed()
         rule.saveDialog("p1-panel-large.png")
-        rule.onNodeWithText("Start · max. 10 s").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Start · max. 10 s").assertDoesNotExist()
+        rule.onNodeWithText("Anwenden").performScrollTo().assertIsEnabled()
+        rule.onNodeWithText("Halte den physischen Stopp", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Trennen").assertIsDisplayed()
         rule.onNodeWithText("Stopp").assertIsDisplayed().performClick()
         assertTrue(sent.isEmpty())
         assertEquals(1, stops)
         assertEquals(0, dismissals)
+    }
+
+    @Test fun reviewWaitsForSettlingAndLeavesTheDecisionToTheAthlete() {
+        val reading = mutableStateOf(InnodigymP1Count(8, 8, valid = true, settling = true))
+        var completed = 0
+        var setups = 0
+        var stops = 0
+        rule.setScreen(ThemeMode.DARK) {
+            P1PanelFrame(
+                routineName = "Pull B", stopEnabled = true,
+                onStop = { stops++ }, onDismiss = {}, page = "review",
+            ) {
+                P1MachineReadout(idle(60))
+                P1SetReview(
+                    reading.value,
+                    ready = !reading.value.settling,
+                    onSetup = { setups++ },
+                    onComplete = { completed++ },
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("8 rip.").assertIsDisplayed()
+        rule.onNodeWithText("Segna serie completata").assertIsNotEnabled()
+        rule.onNodeWithText("Torna alle impostazioni della serie").assertIsNotEnabled()
+        rule.onNodeWithText("Attendo le ultime ripetizioni…").assertIsDisplayed()
+        rule.onNodeWithText("Stop").assertIsEnabled()
+        rule.runOnIdle { reading.value = reading.value.copy(first = 9, second = 9, settling = false) }
+        rule.onNodeWithContentDescription("9 rip.").assertIsDisplayed()
+        rule.onNodeWithText("Attendo le ultime ripetizioni…").assertDoesNotExist()
+        rule.onNodeWithText("Avvia", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Aumenta peso").assertDoesNotExist()
+        rule.saveDialog("p1-set-review.png")
+        rule.onNodeWithText("Torna alle impostazioni della serie").performClick()
+        assertEquals(1, setups)
+        assertEquals(0, completed)
+        rule.onNodeWithText("Segna serie completata").performClick()
+        assertEquals(1, completed)
+        assertEquals(0, stops)
+    }
+
+    @Test fun preparingAndRunningStaySeparateFromApplyingTheDraft() {
+        val state = mutableStateOf(idle(60))
+        val commands = mutableListOf<InnodigymP1Action>()
+        val waiting = mutableStateOf(false)
+        rule.setScreen(ThemeMode.LIGHT) {
+            P1PanelFrame(
+                routineName = null, stopEnabled = true, onStop = {}, onDismiss = {}, onChoose = {},
+            ) {
+                P1LoadControls(
+                    state.value, null, !waiting.value,
+                    send = { commands.add(it); waiting.value = true },
+                    applying = waiting.value,
+                ) { _, _ -> }
+            }
+        }
+        rule.onNodeWithText("Avvia · max 10 s").assertIsDisplayed()
+        rule.saveDialog("p1-setup.png")
+        rule.onNodeWithContentDescription("Aumenta peso").performClick()
+        rule.onNodeWithText("Applica").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Avvia · max 10 s").assertDoesNotExist()
+        rule.onNodeWithText("Applica").assertIsNotEnabled()
+        rule.runOnIdle {
+            state.value = idle(70)
+            waiting.value = false
+        }
+        assertEquals(1, commands.size)
+        rule.onNodeWithText("Applica").assertDoesNotExist()
+        rule.onNodeWithText("Avvia · max 10 s").performClick()
+        assertEquals(2, commands.size)
+        assertEquals(InnodigymP1Action.StartAt(70), commands.last())
     }
 }

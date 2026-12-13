@@ -10,6 +10,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -84,7 +88,7 @@ class GlassPhoneRenderTest {
         val launches = mutableListOf<CycleStartRequest>()
         rule.setScreen(ThemeMode.LIGHT) {
             PhoenixScreenBackground {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding)) {
+                Box(Modifier.fillMaxSize()) {
                     HomeLaunchPad(
                         cycle, 5, "Pull B", routine, request, { launches.add(it) }, {}, "profile", {}, {}, {},
                         { selections++ }, onConnectP1 = { connections.add(it) }, completedCycleDays = setOf(1, 2, 3, 4),
@@ -103,6 +107,7 @@ class GlassPhoneRenderTest {
         assertEquals(listOf<String?>(null), connections)
         assertEquals(0, launches.size)
         rule.onNodeWithText("Allenamento libero").performClick()
+        rule.onNodeWithText("Connetti P1 Max").assertIsNotEnabled()
         rule.onNodeWithText("Upper B").performClick()
         rule.onNodeWithText("Routine salvata senza modifiche del ciclo.", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Anteprima").performClick()
@@ -135,14 +140,16 @@ class GlassPhoneRenderTest {
         )
         rule.setScreen(ThemeMode.DARK) {
             PhoenixScreenBackground {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding)) {
+                Box(Modifier.fillMaxSize()) {
                     HomeLaunchPad(null, 1, null, null, null, {}, {}, "profile", {}, {}, {}, {},
                         onConnectP1 = { selections.add(it) }, choices = listOf(routine),
                         lastUsed = mapOf(routine.id to 1_794_000_000_000L))
                 }
             }
         }
+        rule.onNodeWithText("Scegli Upper A").assertIsDisplayed()
         rule.onNodeWithText("Allenamento libero").performClick()
+        rule.onNodeWithText("Connetti P1 Max").assertIsNotEnabled()
         rule.onNodeWithText("Ultima seduta", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Upper A").performClick()
         rule.onNodeWithText("2 serie", substring = true).assertIsDisplayed()
@@ -157,7 +164,39 @@ class GlassPhoneRenderTest {
         rule.onNodeWithText("Connetti P1 Max").performClick()
         assertEquals(listOf<String?>("sample"), selections)
         rule.onNodeWithText("Altre opzioni").performClick()
-        rule.onNodeWithText("Cicli").assertIsDisplayed()
+        rule.onNodeWithText("Cicli").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun mostRecentRoutineCanBeChosenOfflineAndConnectStaysWithinReachWhileScrolling() {
+        val sent = mutableListOf<String?>()
+        val first = Routine("a", "Push A", createdAt = 0, exercises = listOf(
+            RoutineExercise(
+                id = "row", exercise = Exercise("Row", "Back", equipment = "HANDLES"),
+                orderIndex = 0, weightPerCableKg = 6f, setReps = listOf(10, 8),
+            ),
+        ))
+        val second = first.copy(id = "b", name = "Pull B")
+        rule.setScreen(ThemeMode.LIGHT) {
+            PhoenixScreenBackground {
+                HomeLaunchPad(
+                    null, 1, null, null, null, {}, {}, "profile", {}, {}, {}, {},
+                    onConnectP1 = { sent.add(it) }, choices = listOf(first, second),
+                    lastUsed = mapOf(first.id to 100L, second.id to 200L),
+                ) {
+                    items(40) { Text("Record $it") }
+                }
+            }
+        }
+        val button = rule.onNodeWithText("Connetti P1 Max")
+        val initial = button.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithText("Scegli Pull B").performClick()
+        assertEquals(0, sent.size)
+        rule.onNodeWithText("Anteprima").performClick()
+        rule.onNodeWithText("Serie 1", substring = true).assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToIndex(35)
+        assertEquals(initial, button.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        button.performClick()
+        assertEquals(listOf<String?>("b"), sent)
     }
 
     @Test fun previewCombinesOnlyConsecutiveIdenticalSets() {
@@ -216,30 +255,35 @@ class GlassPhoneRenderTest {
             ) {
                 PhoenixScreenBackground {
                     Column(Modifier.fillMaxSize()) {
-                        Column(
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(PhoenixScreenDefaults.ContentPadding),
-                            verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing),
+                        Row(
+                            modifier = Modifier.padding(PhoenixScreenDefaults.ContentPadding),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(Res.string.external_workouts), Modifier.weight(1f),
-                                    style = MaterialTheme.typography.headlineSmall)
-                                ConnectionStatusIndicator(ConnectionState.Disconnected, true) {}
-                            }
+                            Text(stringResource(Res.string.home_dial_today), Modifier.weight(1f),
+                                style = MaterialTheme.typography.headlineMedium)
+                            ConnectionStatusIndicator(ConnectionState.Disconnected, true) {}
+                        }
+                        Box(Modifier.weight(1f)) {
                             HomeLaunchPad(null, 1, null, null, null, {}, { launches++ }, "profile", {}, {}, {}, {},
                                 onConnectP1 = { connections++ })
                         }
                         val profile = stringResource(Res.string.cd_profile)
                         PhoenixBottomNavigationBar("home", true, false, stringResource(Res.string.tab_stats),
-                            "Analytics", "Home", "Insights", profile, "Switch", "Settings", null, {}, {}, {}, {}, {}, {})
+                            "Analytics", "Home", profile, "Switch", null, {}, {}, {}, {})
                     }
                 }
             }
         }
         rule.saveScreen("$name.png")
-        rule.onNodeWithText("P1 Max", substring = true).assertIsDisplayed().performClick()
+        val action = rule.onNodeWithText(if (scale > 1f) "P1 Max verbinden" else "Connetti P1 Max")
+        val bounds = action.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+        action.performClick()
         assertEquals(1, connections)
         assertEquals(0, launches)
-        rule.onNodeWithText("Just Lift", ignoreCase = true).assertIsDisplayed().performClick()
+        rule.onNodeWithText("Just Lift", ignoreCase = true).assertDoesNotExist()
+        rule.onNodeWithText(if (scale > 1f) "Weitere Optionen" else "Altre opzioni").performScrollTo().performClick()
+        rule.onNodeWithText("Just Lift", ignoreCase = true).performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(bounds, action.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
         assertEquals(1, launches)
     }
 

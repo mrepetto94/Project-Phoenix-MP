@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="880" height="420" viewBox="0 0 880 420">
+  <title>P1 Max, handles at rest</title>
+  <defs>
+    <linearGradient id="rail">
+      <stop stop-color="#576070"/><stop offset=".09" stop-color="#c1c9d4"/>
+      <stop offset=".32" stop-color="#eef3fa"/><stop offset=".57" stop-color="#9ca8ba"/>
+      <stop offset=".83" stop-color="#d4dbe4"/><stop offset="1" stop-color="#6d7686"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#f8fbff"/><stop offset=".13" stop-color="#c0c9d5"/>
+      <stop offset=".62" stop-color="#878f9b"/><stop offset=".95" stop-color="#3f4552"/><stop offset="1" stop-color="#222932"/>
+    </linearGradient>
+    <linearGradient id="grip">
+      <stop stop-color="#090f19"/><stop offset=".25" stop-color="#252c39"/>
+      <stop offset=".47" stop-color="#4a525e"/><stop offset=".85" stop-color="#12161d"/><stop offset="1" stop-color="#0c0d14"/>
+    </linearGradient>
+    <linearGradient id="deck" x2=".11" y2="1">
+      <stop stop-color="#3a414e"/><stop offset="1" stop-color="#171c27"/>
+    </linearGradient>
+    <linearGradient id="cord">
+      <stop stop-color="#9ca6b2"/><stop offset=".17" stop-color="#4c5563"/><stop offset=".9" stop-color="#171c26"/>
+    </linearGradient>
+    <pattern id="ribs" width="6" height="5" patternUnits="userSpaceOnUse">
+      <path d="M1 0l1 2.5L1 5m3 0 1-2.5L4 0" stroke="#939aaa" stroke-width=".65" fill="none" opacity=".42"/>
+    </pattern>
+    <radialGradient id="shade">
+      <stop stop-color="#101936" stop-opacity=".53"/><stop offset=".7" stop-color="#1e3257" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#29426f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="port" cx=".3" cy=".22" r=".74">
+      <stop stop-color="#697387"/><stop offset=".65" stop-color="#202736"/><stop offset="1" stop-color="#0c111d"/>
+    </radialGradient>
+    <g id="handle">
+      <ellipse cx="175" cy="106" rx="118" ry="68" fill="url(#shade)"/>
+      <circle cx="34" cy="88" r="25" fill="url(#rail)"/>
+      <circle cx="34" cy="88" r="21" fill="url(#port)" stroke="#070c16" stroke-width="2"/>
+      <path d="M20 88a14 14 0 0 1 28 0" stroke="#86d7ff" stroke-width="3" fill="none"/>
+      <path d="M37 88h91" stroke="#111724" stroke-width="6"/>
+      <path d="M37 86h91" stroke="#a4afbe" stroke-width="1.5"/>
+      <rect x="101" y="78" width="15" height="20" rx="6" fill="url(#grip)" stroke="#070b11"/>
+      <rect x="124" y="82" width="23" height="12" rx="6" stroke="url(#rail)" stroke-width="4" fill="none"/>
+      <path d="M243 36H217L142 87v4l75 55h26" stroke="#0d131d" stroke-width="17" fill="none" stroke-linejoin="round"/>
+      <path d="M243 31H217L142 86v1l75 54h26" stroke="url(#cord)" stroke-width="13" fill="none" stroke-linejoin="round"/>
+      <path d="M243 26H217L142 81m0 9 75 56h26" stroke="#9ca5b4" stroke-width="1.7" fill="none"/>
+      <path d="M220 39v-18m0 130v-20" stroke="#a7b3c7" stroke-width="4"/>
+      <rect x="232" y="13" width="27" height="146" rx="12" fill="#060911"/>
+      <rect x="228" y="8" width="30" height="148" rx="11" fill="url(#rail)" stroke="#171d28" stroke-width="2"/>
+      <rect x="229" y="23" width="28" height="118" rx="3" fill="url(#grip)"/>
+      <path d="M228 28h30m-30 108h30" stroke="#87c6ff" stroke-width="3"/>
+      <ellipse cx="243" cy="151" rx="14" ry="10" fill="#131925" stroke="#596578" stroke-width="2"/>
+    </g>
+  </defs>
+  <ellipse transform="matrix(1 -.29 .6 .56 440 250)" rx="368" ry="190" fill="url(#shade)"/>
+  <g transform="matrix(1 -.29 0 1 202 359)">
+    <path d="M-18-20H599q21 0 21 20q0 36-25 36H5q-23 0-23-20Z" fill="url(#rim)"/>
+    <path d="M1 5H616v8q0 13-12 13H1Z" fill="url(#rail)" opacity=".56"/>
+    <rect x="164" y="15" rx="3" width="292" height="5" fill="#1d293d"/>
+    <rect x="167" y="16" rx="1.5" width="286" height="2" fill="#8ad3ff"/>
+  </g>
+  <g transform="matrix(.6 .56 0 1 40 208)">
+    <rect width="270" height="38" rx="15" fill="url(#rim)"/>
+    <rect x="9" y="8" width="252" height="25" rx="11" fill="#303846"/>
+    <rect x="23" y="13" width="79" height="12" rx="6" fill="#181f2e"/>
+    <path d="M130 13v14m6-14v14m6-14v14m6-14v14m6-14v14" stroke="#0b101b" stroke-width="4"/>
+    <rect x="176" y="13" width="33" height="14" rx="5" fill="#111622"/>
+    <circle cx="231" cy="19" r="8" fill="#171d2a" stroke="#8e98a5"/>
+  </g>
+  <g transform="matrix(1 -.29 .6 .56 40 208)">
+    <rect width="620" height="270" rx="14" fill="url(#rail)" stroke="#656f7e" stroke-width="2"/>
+    <rect x="5" y="9" width="610" height="254" rx="8" fill="url(#deck)" stroke="#e8eef5" stroke-width="2"/>
+    <rect x="6" y="10" width="608" height="252" rx="7" fill="url(#ribs)"/>
+    <circle cx="310" cy="33" r="25" fill="url(#rail)"/>
+    <circle cx="310" cy="33" r="22" fill="#080e19"/>
+    <path d="M299 33h6l4-8 3 15 4-7h5" stroke="#87cdff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <use xlink:href="#handle"/>
+    <use xlink:href="#handle" transform="translate(620) scale(-1 1)"/>
+  </g>
+</svg>

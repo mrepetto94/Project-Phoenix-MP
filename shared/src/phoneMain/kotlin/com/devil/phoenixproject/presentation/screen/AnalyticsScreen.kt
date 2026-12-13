@@ -28,6 +28,7 @@ import com.devil.phoenixproject.domain.model.PersonalRecord
 import com.devil.phoenixproject.domain.model.WeightUnit
 import com.devil.phoenixproject.domain.model.WorkoutSession
 import com.devil.phoenixproject.presentation.components.*
+import com.devil.phoenixproject.presentation.components.LoadingIndicator
 import com.devil.phoenixproject.presentation.util.WeightDisplayFormatter
 import com.devil.phoenixproject.presentation.viewmodel.MainViewModel
 import com.devil.phoenixproject.ui.theme.Spacing
@@ -48,6 +49,14 @@ import projectphoenix.shared.generated.resources.Res
 
 // Helper function for timestamp formatting
 private fun formatTimestamp(timestamp: Long): String = KmpUtils.formatTimestamp(timestamp, "MMM dd, yyyy")
+
+private suspend fun exportNames(
+    repository: ExerciseRepository,
+    ids: List<String>,
+    fallback: String,
+): Map<String, String> = ids.distinct().associateWith { id ->
+    repository.getExerciseById(id)?.name ?: fallback
+}
 
 // ProgressTab composable - Deep-dive analytics with Personal Records list
 @Composable
@@ -83,15 +92,6 @@ private fun ProgressTab(
                         workoutSessions = workoutSessions,
                         exerciseRepository = exerciseRepository,
                         weightUnit = weightUnit,
-                    )
-                }
-            }
-
-            // Workout Mode Distribution Card
-            item {
-                Box(modifier = widthModifier.padding(bottom = sectionGap)) {
-                    WorkoutModeDistributionCard(
-                        workoutSessions = workoutSessions,
                     )
                 }
             }
@@ -232,12 +232,7 @@ private fun ProgressTab(
     }
 }
 
-/**
- * Analytics screen with three tabs: Dashboard, Progress, and History.
- * - Dashboard: Key insights and analytics overview
- * - Progress: Deep-dive into strength gains and personal records
- * - History: Workout log and session details
- */
+/** Start with completed sessions. Show records and trends only once there is data. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyticsScreen(
@@ -262,7 +257,8 @@ fun AnalyticsScreen(
         viewModel.updateTopBarTitle(analyticsTitle)
     }
 
-    // Pager state for swipe gestures
+    val hasHistory = groupedWorkoutHistory.isNotEmpty() || workoutHistory.isNotEmpty() || allWorkoutSessions.isNotEmpty()
+    val empty = !hasHistory && personalRecords.isEmpty()
     val pagerState = rememberPagerState(pageCount = { 3 })
     var showExportMenu by remember { mutableStateOf(false) }
     var showDateRangePicker by remember { mutableStateOf(false) }
@@ -284,19 +280,8 @@ fun AnalyticsScreen(
     var importResult by remember { mutableStateOf<CsvImportResult?>(null) }
     var showImportResultDialog by remember { mutableStateOf(false) }
 
-    // Build exercise names map for export
+    // CSV lookups belong to the export task. Browsing the log must not fetch every exercise.
     val unknownExerciseLabel = stringResource(Res.string.history_unknown_exercise)
-    val exerciseNames = remember { mutableStateMapOf<String, String>() }
-    LaunchedEffect(personalRecords, allWorkoutSessions, unknownExerciseLabel) {
-        val allExerciseIds = personalRecords.map { it.exerciseId } +
-            allWorkoutSessions.mapNotNull { it.exerciseId }
-        allExerciseIds.distinct().forEach { exerciseId ->
-            if (!exerciseNames.containsKey(exerciseId)) {
-                val exercise = viewModel.exerciseRepository.getExerciseById(exerciseId)
-                exerciseNames[exerciseId] = exercise?.name ?: unknownExerciseLabel
-            }
-        }
-    }
 
     val reduceMotion = LocalPlatformAccessibilitySettings.current.reduceMotion
 
@@ -310,8 +295,29 @@ fun AnalyticsScreen(
             Icon(Icons.Default.Share, contentDescription = exportLabel)
         }
     }
-    if (hasTopBar && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+    if (!empty && hasTopBar && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
         TopBarActions(keepsSyncStatus = true) { exportAction() }
+    }
+
+    val recordsContent: @Composable () -> Unit = {
+        ProgressTab(
+            personalRecords = personalRecords,
+            workoutSessions = allWorkoutSessions,
+            exerciseRepository = viewModel.exerciseRepository,
+            weightUnit = weightUnit,
+            assessmentEnabled = assessmentProfileId != null,
+            onNavigateToStrengthAssessment = {
+                assessmentProfileId?.let(onNavigateToStrengthAssessment)
+            },
+            onNavigateToExerciseDetail = onNavigateToExerciseDetail,
+            onDeletePersonalRecord = { pr ->
+                personalRecordRepository.deletePR(pr.id, pr.profileId)
+            },
+            onDeletePersonalRecordError = { _ ->
+                exportMessage = deletePersonalRecordFailed
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 
     PhoenixScreenBackground {
@@ -319,11 +325,52 @@ fun AnalyticsScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Tabs: Dashboard, Progress, History
+            if (empty) {
+                if (isHistoryLoading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        LoadingIndicator(LoadingIndicatorSize.Large)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PhoenixScreenDefaults.ContentPadding,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        item { FirstTrainingInsight() }
+                        item {
+                            OptionalSection(
+                                title = stringResource(Res.string.progress_tools),
+                                modifier = Modifier.widthIn(max = PhoenixScreenDefaults.MaxContentWidth),
+                            ) {
+                                PhoenixNavRow(
+                                    title = stringResource(Res.string.import_workout_csv),
+                                    leadingIcon = Icons.Default.FileUpload,
+                                    enabled = !isImporting && !isExporting && !launchCsvFilePicker,
+                                    onClick = { launchCsvFilePicker = true },
+                                )
+                                PhoenixNavRow(
+                                    title = stringResource(Res.string.strength_assessment_cta_title),
+                                    leadingIcon = Icons.Default.FitnessCenter,
+                                    enabled = assessmentProfileId != null,
+                                    onClick = { assessmentProfileId?.let(onNavigateToStrengthAssessment) },
+                                )
+                            }
+                        }
+                    }
+                }
+                return@Column
+            }
+
+            if (!hasHistory) {
+                if (!hasTopBar) Box(Modifier.align(Alignment.End)) { exportAction() }
+                recordsContent()
+                return@Column
+            }
+
             val tabLabels = listOf(
-                stringResource(Res.string.analytics_dashboard),
-                stringResource(Res.string.analytics_progress),
                 stringResource(Res.string.analytics_history),
+                stringResource(Res.string.analytics_progress),
+                stringResource(Res.string.analytics_dashboard),
             )
             Row(
                 modifier = Modifier
@@ -372,39 +419,17 @@ fun AnalyticsScreen(
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 when (page) {
-                    0 -> InsightsTab(
+                    2 -> InsightsTab(
                         prs = personalRecords,
-                        onImport = if (isHistoryLoading || isImporting || isExporting || launchCsvFilePicker) {
-                            null
-                        } else {
-                            { launchCsvFilePicker = true }
-                        },
                         workoutSessions = workoutHistory,
                         exerciseRepository = viewModel.exerciseRepository,
                         weightUnit = weightUnit,
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    1 -> ProgressTab(
-                        personalRecords = personalRecords,
-                        workoutSessions = allWorkoutSessions,
-                        exerciseRepository = viewModel.exerciseRepository,
-                        weightUnit = weightUnit,
-                        assessmentEnabled = assessmentProfileId != null,
-                        onNavigateToStrengthAssessment = {
-                            assessmentProfileId?.let(onNavigateToStrengthAssessment)
-                        },
-                        onNavigateToExerciseDetail = onNavigateToExerciseDetail,
-                        onDeletePersonalRecord = { pr ->
-                            personalRecordRepository.deletePR(pr.id, pr.profileId)
-                        },
-                        onDeletePersonalRecordError = { _ ->
-                            exportMessage = deletePersonalRecordFailed
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    1 -> recordsContent()
 
-                    2 -> HistoryTab(
+                    0 -> HistoryTab(
                         groupedWorkoutHistory = groupedWorkoutHistory,
                         isLoading = isHistoryLoading,
                         weightUnit = weightUnit,
@@ -493,7 +518,11 @@ fun AnalyticsScreen(
                                 val result = withContext(Dispatchers.Default) {
                                     csvExporter.exportPersonalRecords(
                                         personalRecords = personalRecords,
-                                        exerciseNames = exerciseNames.toMap(),
+                                        exerciseNames = exportNames(
+                                            viewModel.exerciseRepository,
+                                            personalRecords.map { it.exerciseId },
+                                            unknownExerciseLabel,
+                                        ),
                                         weightUnit = weightUnit,
                                         formatWeight = viewModel::formatWeight,
                                     )
@@ -540,7 +569,11 @@ fun AnalyticsScreen(
                                 val result = withContext(Dispatchers.Default) {
                                     csvExporter.exportPRProgression(
                                         personalRecords = personalRecords,
-                                        exerciseNames = exerciseNames.toMap(),
+                                        exerciseNames = exportNames(
+                                            viewModel.exerciseRepository,
+                                            personalRecords.map { it.exerciseId },
+                                            unknownExerciseLabel,
+                                        ),
                                         weightUnit = weightUnit,
                                         formatWeight = viewModel::formatWeight,
                                     )
@@ -597,7 +630,11 @@ fun AnalyticsScreen(
                                 workoutSessions = allWorkoutSessions,
                                 startDate = startDate,
                                 endDate = endDate,
-                                exerciseNames = exerciseNames.toMap(),
+                                exerciseNames = exportNames(
+                                    viewModel.exerciseRepository,
+                                    allWorkoutSessions.mapNotNull { it.exerciseId },
+                                    unknownExerciseLabel,
+                                ),
                                 weightUnit = weightUnit,
                                 formatWeight = viewModel::formatWeight,
                             )

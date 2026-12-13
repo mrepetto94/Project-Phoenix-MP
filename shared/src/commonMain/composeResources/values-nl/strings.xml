@@ -10,6 +10,7 @@
      Technical terms like "Phoenix", "Just Lift", "Echo", "TUT", "AMRAP", "1RM" stay in English.
 -->
 <resources>
+    <string name="p1_back_to_setup">Terug naar de setinstellingen</string>
     <string name="p1_reported_load">Op de P1 Max • %1$d kg per kabel • %2$s</string>
     <string name="p1_awaiting_machine">Wachten op de P1 Max…</string>
     <string name="p1_matches_machine">Gelijk aan de P1 Max</string>
@@ -140,6 +141,14 @@
     <string name="settings_language">Taal</string>
     <string name="settings_language_help">Help vertalingen te verbeteren</string>
     <string name="p1_whole_routine">Begin bij de eerste set van de routine. Wijzigingen op dit scherm gelden niet.</string>
+    <string name="profile_machine_extras">Licht, snelheid en coaching</string>
+    <string name="profile_exercise_and_badges">Oefengeschiedenis en prestaties</string>
+    <string name="profile_training_settings">Tijden, geluiden en tips</string>
+    <string name="settings_accessories">Hartslag en Garmin</string>
+    <string name="settings_storage_tools">Gegevens opschonen of verwijderen</string>
+    <string name="settings_about_project">Over het project</string>
+    <string name="progress_tools">Importeren of kracht meten</string>
+    <string name="progress_more_charts">Meer grafieken</string>
     <string name="p1_choose_trainer">Kies je toestel</string>
     <string name="p1_other_trainer">Ander toestel</string>
     <string name="p1_free">Vrij trainen</string>
@@ -492,11 +501,11 @@
     <!-- ==================== Ghost Racing ==================== -->
 
     <!-- ==================== Issue 1: AnalyticsScreen ==================== -->
-    <string name="analytics_progress">Voortgang</string>
+    <string name="analytics_progress">Records</string>
     <string name="analytics_personal_records">Persoonlijke records</string>
     <string name="analytics_no_prs_title">Nog geen PR's</string>
     <string name="analytics_no_prs_message">Voltooi trainingen om persoonlijke records te vestigen!</string>
-    <string name="analytics_dashboard">Dashboard</string>
+    <string name="analytics_dashboard">Trends</string>
     <string name="analytics_history">Geschiedenis</string>
 
     <!-- ==================== Issue 2: SmartInsightsTab ==================== -->
@@ -645,7 +654,7 @@
     <string name="cd_rest_day">Rustdag</string>
 
     <!-- Stats / Analytics -->
-    <string name="cd_analytics">Analyse</string>
+    <string name="cd_analytics">Voortgang</string>
     <string name="cd_achievements">Prestaties</string>
     <string name="cd_earned">Verdiend</string>
     <string name="cd_streak">Reeks</string>
@@ -661,7 +670,7 @@
     <string name="cd_confetti">Feestconfetti</string>
     <string name="cd_phoenix_logo">Phoenix-logo</string>
     <string name="cd_delete_workout">Training verwijderen</string>
-    <string name="cd_home">Startpagina</string>
+    <string name="cd_home">Trainen</string>
     <string name="single_exercise_unavailable">Oefening is niet meer beschikbaar</string>
 
     <!-- ==================== Voice Emergency Stop (Issue #141) ==================== -->
@@ -1315,8 +1324,8 @@
     <string name="insights_workload_intensity_so_what">Als het piekgewicht stijgt terwijl het volume daalt, overweeg dan een lichtere herstelsessie.</string>
     <string name="insights_volume_history_so_what">Bouw het volume geleidelijk op (5–10% per week) om overbelasting te voorkomen.</string>
     <string name="insights_mode_dist_so_what">Gebruik de modusverdeling om afwisseling tussen Echo, Old School en speciale modi te controleren.</string>
-    <string name="insights_no_insights_title">Nog geen inzichten</string>
-    <string name="insights_no_insights_message">Voltooi trainingen om inzichten te ontgrendelen</string>
+    <string name="insights_no_insights_title">Je eerste training</string>
+    <string name="insights_no_insights_message">Sla een training op om hier je sets, herhalingen en gewichten te zien.</string>
     <string name="smart_insights_readiness_title">Trainingsparaatheid</string>
     <string name="smart_insights_readiness_time">Acuut 7d vs. Chronisch 28d</string>
     <string name="smart_insights_readiness_so_what">Pas intensiteit aan of kies voor herstel wanneer je paraatheid daalt.</string>
@@ -2398,12 +2407,9 @@
     <string name="power_loss_rom_untrusted">Niet beschikbaar, geen referentie</string>
     <string name="power_loss_rom_percent_of_reference">%1$d% van de referentie</string>
     <string name="power_loss_trigger_only_row">Werkpoging %1$d • triggerwaarneming, geen voltooide herhaling vastgelegd</string>
-    <string name="tab_stats">Analyse</string>
-    <string name="tab_insights">Tips</string>
-    <string name="tab_home">Start</string>
-    <string name="tab_settings">Opties</string>
+    <string name="tab_stats">Voortgang</string>
+    <string name="tab_home">Trainen</string>
     <string name="home_dial_today">Vandaag</string>
-    <string name="home_dial_week">Trainingsdagen deze week: %1$d.</string>
     <string name="home_free_hint">Kies het gewicht en de modus na het verbinden.</string>
     <string name="home_routine_hint">Plan oefeningen en sets.</string>
     <string name="home_change_routine">Training wijzigen</string>
@@ -2411,4 +2417,7 @@
     <string name="home_start_phoenix_cycle">Cyclus starten op Phoenix Trainer</string>
     <string name="home_p1_saved_plan">Opgeslagen routine zonder cyclusaanpassingen.</string>
     <string name="home_choose_p1_plan">Of kies een opgeslagen routine voor de P1 Max.</string>
+    <string name="home_pick_routine">Routine kiezen</string>
+    <string name="home_recent_choice">Kies %1$s</string>
+    <string name="home_justlift_hint">Voor Phoenix Trainer.</string>
 </resources>

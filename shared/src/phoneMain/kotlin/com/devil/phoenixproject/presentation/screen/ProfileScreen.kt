@@ -59,6 +59,7 @@ import com.devil.phoenixproject.presentation.components.ProfileDeleteDialog
 import com.devil.phoenixproject.presentation.components.ProfileEditDialog
 import com.devil.phoenixproject.presentation.components.ProfileExerciseInsights
 import com.devil.phoenixproject.presentation.components.ProfilePreferenceSections
+import com.devil.phoenixproject.presentation.components.OptionalSection
 import com.devil.phoenixproject.presentation.components.canDeleteProfile
 import com.devil.phoenixproject.presentation.util.TestTags
 import com.devil.phoenixproject.presentation.viewmodel.ProfileIdentityMutationKind
@@ -362,29 +363,6 @@ fun ProfileScreen(
                         modifier = constrainedWidthModifier,
                     )
                 }
-                item(key = "exercise-insights") {
-                    ProfileExerciseInsights(
-                        selectedExercise = state.selectedExercise,
-                        missingExerciseId = state.missingExerciseId,
-                        selectionFailure = state.selectionFailure,
-                        currentOneRepMax = state.currentOneRepMax,
-                        prHighlights = state.prHighlights,
-                        recentSessions = state.recentSessions,
-                        weightUnit = ready.preferences.core.value.weightUnit,
-                        onChooseExercise = { pickerProfileId = ready.profile.id },
-                        onViewFullHistory = onNavigateToExerciseDetail,
-                        modifier = constrainedWidthModifier,
-                    )
-                }
-                item(key = "achievements") {
-                    PhoenixNavRow(
-                        title = stringResource(Res.string.cd_achievements),
-                        leadingIcon = Icons.Default.EmojiEvents,
-                        leadingTint = MaterialTheme.colorScheme.primary,
-                        onClick = onNavigateToBadges,
-                        modifier = constrainedWidthModifier.testTag(TestTags.ACTION_BADGES),
-                    )
-                }
                 item(key = "profile-preferences") {
                     ProfilePreferenceSections(
                         profileId = ready.profile.id,
@@ -417,6 +395,32 @@ fun ProfileScreen(
                         onDiscoModeToggle = onDiscoModeToggle,
                         modifier = constrainedWidthModifier,
                     )
+                }
+                item(key = "exercise-insights") {
+                    OptionalSection(
+                        title = stringResource(Res.string.profile_exercise_and_badges),
+                        modifier = constrainedWidthModifier,
+                    ) {
+                        ProfileExerciseInsights(
+                            selectedExercise = state.selectedExercise,
+                            missingExerciseId = state.missingExerciseId,
+                            selectionFailure = state.selectionFailure,
+                            currentOneRepMax = state.currentOneRepMax,
+                            prHighlights = state.prHighlights,
+                            recentSessions = state.recentSessions,
+                            weightUnit = ready.preferences.core.value.weightUnit,
+                            onChooseExercise = { pickerProfileId = ready.profile.id },
+                            onViewFullHistory = onNavigateToExerciseDetail,
+                            modifier = constrainedWidthModifier,
+                        )
+                        PhoenixNavRow(
+                            title = stringResource(Res.string.cd_achievements),
+                            leadingIcon = Icons.Default.EmojiEvents,
+                            leadingTint = MaterialTheme.colorScheme.primary,
+                            onClick = onNavigateToBadges,
+                            modifier = constrainedWidthModifier.testTag(TestTags.ACTION_BADGES),
+                        )
+                    }
                 }
             }
         }

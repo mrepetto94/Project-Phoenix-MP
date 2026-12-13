@@ -6,6 +6,10 @@ import com.devil.phoenixproject.presentation.components.PhoenixSectionTitle
 import com.devil.phoenixproject.presentation.components.PhoenixScreenDefaults
 import com.devil.phoenixproject.presentation.components.PhoenixScreenBackground
 import com.devil.phoenixproject.presentation.components.PhoenixNavRow
+import com.devil.phoenixproject.presentation.components.OptionalSection
+import projectphoenix.shared.generated.resources.settings_accessories
+import projectphoenix.shared.generated.resources.settings_storage_tools
+import projectphoenix.shared.generated.resources.settings_about_project
 import com.devil.phoenixproject.presentation.components.PhoenixMutedText
 import com.devil.phoenixproject.presentation.components.PhoenixGroupCard
 import com.devil.phoenixproject.presentation.components.PhoenixDialogButtonStyle
@@ -597,8 +601,131 @@ fun SettingsTab(
                 }
             }
 
+            // Data Management Section
+            SettingsSection(stringResource(Res.string.settings_data_management)) {
+                BackupActionPair(
+                    enabled = !cleanupRunning,
+                    onBackup = { showBackupDialog = true },
+                    onRestore = { showRestoreDialog = true },
+                )
+
+                PhoenixGroupCard {
+                    GlobalSettingsSwitchRow(
+                        title = stringResource(Res.string.settings_auto_backup_title),
+                        description = autoBackupLocationNote?.let {
+                            stringResource(Res.string.settings_auto_backup_description_with_location, it)
+                        } ?: stringResource(Res.string.settings_auto_backup_description),
+                        checked = autoBackupEnabled,
+                        onCheckedChange = onAutoBackupEnabledChange,
+                    )
+
+                    // Raw telemetry is out of backups unless opted in (F-033)
+                    GlobalSettingsSwitchRow(
+                        title = stringResource(Res.string.settings_include_raw_telemetry_title),
+                        description = stringResource(Res.string.settings_include_raw_telemetry_description),
+                        checked = includeRawTelemetryInBackups,
+                        onCheckedChange = onIncludeRawTelemetryInBackupsChange,
+                    )
+                }
+
+                // Backup Location selector (Phase 42)
+                var showLocationPicker by remember { mutableStateOf(false) }
+                val locationName = when (backupDestination) {
+                    is BackupDestination.Default -> stringResource(
+                        Res.string.settings_backup_location_default,
+                        defaultBackupLocationLabel,
+                    )
+                    is BackupDestination.Custom -> backupDestination.displayName
+                }
+                // File count and total size share the row with the location.
+                val statsText = backupStats?.takeIf { it.fileCount > 0 }?.let { stats ->
+                    val count = if (stats.fileCount == 1) {
+                        stringResource(Res.string.settings_backup_file_one)
+                    } else {
+                        stringResource(Res.string.settings_backup_file_other, stats.fileCount)
+                    }
+                    "$count • ${stats.formattedSize}"
+                }
+                val changeLocationLabel = stringResource(Res.string.settings_change_location)
+                PhoenixNavRow(
+                    title = stringResource(Res.string.settings_backup_location),
+                    detail = listOfNotNull(locationName, statsText).joinToString("\n"),
+                    leadingIcon = Icons.Default.FolderOpen,
+                    onClick = { showLocationPicker = true },
+                    modifier = Modifier.semantics { onClick(label = changeLocationLabel, action = null) },
+                )
+                if (backupDestination.isCustom) {
+                    PhoenixNavRow(
+                        title = stringResource(Res.string.settings_reset_to_default),
+                        leadingIcon = Icons.Default.Refresh,
+                        endIcon = null,
+                        onClick = { onBackupDestinationChange(BackupDestination.Default) },
+                    )
+                }
+
+                // Directory picker launcher
+                if (showLocationPicker) {
+                    val locationPicker = rememberBackupLocationPicker()
+                    locationPicker.LaunchDirectoryPicker { destination ->
+                        showLocationPicker = false
+                        destination?.let { onBackupDestinationChange(it) }
+                    }
+                }
+
+                if (canOpenBackupFolder) {
+                    PhoenixNavRow(
+                        title = stringResource(Res.string.settings_open_backup_folder),
+                        leadingIcon = Icons.Default.FolderOpen,
+                        onClick = onOpenBackupFolder,
+                    )
+                }
+
+                OptionalSection(stringResource(Res.string.settings_storage_tools)) {
+                    // Issue #1425: manual retroactive telemetry compaction entry point (D5: the row
+                    // is disabled during backup/restore; backup/restore is disabled while cleaning).
+                    PhoenixNavRow(
+                        title = stringResource(Res.string.telemetry_cleanup_row_title),
+                        detail = stringResource(Res.string.telemetry_cleanup_row_subtitle),
+                        leadingIcon = Icons.Default.DeleteForever,
+                        enabled = !backupInProgress && !restoreInProgress && !cleanupRunning,
+                        onClick = {
+                            showCleanupSheet = true
+                            cleanupController.open()
+                        },
+                    )
+
+                    PhoenixButton(
+                        label = stringResource(Res.string.settings_delete_all_workouts),
+                        onClick = { deleteAllTarget = activeProfile },
+                        enabled = activeProfile != null,
+                        style = PhoenixButtonStyle.Destructive,
+                        icon = Icons.Default.Delete,
+                        height = 56.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            deleteAllTarget?.let { targetProfile ->
+                DestructiveConfirmDialog(
+                    title = stringResource(Res.string.delete_all_workouts_title),
+                    message = stringResource(Res.string.delete_all_workouts_message, targetProfile.name),
+                    confirmText = stringResource(Res.string.delete_all),
+                    onConfirm = {
+                        onDeleteAllWorkouts(targetProfile.id)
+                        deleteAllTarget = null
+                    },
+                    onDismiss = { deleteAllTarget = null },
+                )
+            }
+
+            OptionalSection(stringResource(Res.string.settings_accessories)) {
+                HrmSensorSettingsCard()
+                GarminControlsSettingsCard()
+            }
+
             // Language Section
-            SettingsSection(stringResource(Res.string.settings_language)) {
+            OptionalSection(stringResource(Res.string.settings_language)) {
                 // Language selection dropdown
                 val languageOptions = listOf(
                     "" to stringResource(Res.string.language_system_default),
@@ -689,7 +816,7 @@ fun SettingsTab(
                 }
             }
 
-            SettingsSection(stringResource(Res.string.settings_video_behavior)) {
+            OptionalSection(stringResource(Res.string.settings_video_behavior)) {
                 PhoenixGroupCard {
                     GlobalSettingsSwitchRow(
                         title = stringResource(Res.string.settings_show_exercise_videos),
@@ -739,7 +866,7 @@ fun SettingsTab(
             }
 
             // Cloud Sync Section
-            SettingsSection(stringResource(Res.string.settings_cloud_sync)) {
+            OptionalSection(stringResource(Res.string.settings_cloud_sync), initiallyExpanded = hasSyncError) {
                 PhoenixNavRow(
                     title = stringResource(Res.string.settings_link_portal_account),
                     detail = stringResource(Res.string.settings_cloud_sync_description),
@@ -770,130 +897,8 @@ fun SettingsTab(
                 )
             }
 
-            // Data Management Section
-            SettingsSection(stringResource(Res.string.settings_data_management)) {
-                BackupActionPair(
-                    enabled = !cleanupRunning,
-                    onBackup = { showBackupDialog = true },
-                    onRestore = { showRestoreDialog = true },
-                )
-
-                PhoenixGroupCard {
-                    GlobalSettingsSwitchRow(
-                        title = stringResource(Res.string.settings_auto_backup_title),
-                        description = autoBackupLocationNote?.let {
-                            stringResource(Res.string.settings_auto_backup_description_with_location, it)
-                        } ?: stringResource(Res.string.settings_auto_backup_description),
-                        checked = autoBackupEnabled,
-                        onCheckedChange = onAutoBackupEnabledChange,
-                    )
-
-                    // Raw telemetry is out of backups unless opted in (F-033)
-                    GlobalSettingsSwitchRow(
-                        title = stringResource(Res.string.settings_include_raw_telemetry_title),
-                        description = stringResource(Res.string.settings_include_raw_telemetry_description),
-                        checked = includeRawTelemetryInBackups,
-                        onCheckedChange = onIncludeRawTelemetryInBackupsChange,
-                    )
-                }
-
-                // Backup Location selector (Phase 42)
-                var showLocationPicker by remember { mutableStateOf(false) }
-                val locationName = when (backupDestination) {
-                    is BackupDestination.Default -> stringResource(
-                        Res.string.settings_backup_location_default,
-                        defaultBackupLocationLabel,
-                    )
-                    is BackupDestination.Custom -> backupDestination.displayName
-                }
-                // File count and total size share the row with the location.
-                val statsText = backupStats?.takeIf { it.fileCount > 0 }?.let { stats ->
-                    val count = if (stats.fileCount == 1) {
-                        stringResource(Res.string.settings_backup_file_one)
-                    } else {
-                        stringResource(Res.string.settings_backup_file_other, stats.fileCount)
-                    }
-                    "$count • ${stats.formattedSize}"
-                }
-                val changeLocationLabel = stringResource(Res.string.settings_change_location)
-                PhoenixNavRow(
-                    title = stringResource(Res.string.settings_backup_location),
-                    detail = listOfNotNull(locationName, statsText).joinToString("\n"),
-                    leadingIcon = Icons.Default.FolderOpen,
-                    onClick = { showLocationPicker = true },
-                    modifier = Modifier.semantics { onClick(label = changeLocationLabel, action = null) },
-                )
-                if (backupDestination.isCustom) {
-                    PhoenixNavRow(
-                        title = stringResource(Res.string.settings_reset_to_default),
-                        leadingIcon = Icons.Default.Refresh,
-                        endIcon = null,
-                        onClick = { onBackupDestinationChange(BackupDestination.Default) },
-                    )
-                }
-
-                // Directory picker launcher
-                if (showLocationPicker) {
-                    val locationPicker = rememberBackupLocationPicker()
-                    locationPicker.LaunchDirectoryPicker { destination ->
-                        showLocationPicker = false
-                        destination?.let { onBackupDestinationChange(it) }
-                    }
-                }
-
-                if (canOpenBackupFolder) {
-                    PhoenixNavRow(
-                        title = stringResource(Res.string.settings_open_backup_folder),
-                        leadingIcon = Icons.Default.FolderOpen,
-                        onClick = onOpenBackupFolder,
-                    )
-                }
-
-                // Issue #1425: manual retroactive telemetry compaction entry point (D5: the row
-                // is disabled during backup/restore; backup/restore is disabled while cleaning).
-                PhoenixNavRow(
-                    title = stringResource(Res.string.telemetry_cleanup_row_title),
-                    detail = stringResource(Res.string.telemetry_cleanup_row_subtitle),
-                    leadingIcon = Icons.Default.DeleteForever,
-                    enabled = !backupInProgress && !restoreInProgress && !cleanupRunning,
-                    onClick = {
-                        showCleanupSheet = true
-                        cleanupController.open()
-                    },
-                )
-
-                PhoenixButton(
-                    label = stringResource(Res.string.settings_delete_all_workouts),
-                    onClick = { deleteAllTarget = activeProfile },
-                    enabled = activeProfile != null,
-                    style = PhoenixButtonStyle.Destructive,
-                    icon = Icons.Default.Delete,
-                    height = 56.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            deleteAllTarget?.let { targetProfile ->
-                DestructiveConfirmDialog(
-                    title = stringResource(Res.string.delete_all_workouts_title),
-                    message = stringResource(Res.string.delete_all_workouts_message, targetProfile.name),
-                    confirmText = stringResource(Res.string.delete_all),
-                    onConfirm = {
-                        onDeleteAllWorkouts(targetProfile.id)
-                        deleteAllTarget = null
-                    },
-                    onDismiss = { deleteAllTarget = null },
-                )
-            }
-
-            // HRM Heart Rate & Telemetry Sensor
-            HrmSensorSettingsCard()
-
-            // Garmin controls are separate from the HRM sensor.
-            GarminControlsSettingsCard()
-
             // Developer Tools Section
-            SettingsSection(stringResource(Res.string.settings_developer_tools)) {
+            OptionalSection(stringResource(Res.string.settings_developer_tools)) {
                 InnodigymP1DiagnosticsRow()
                 InnodigymP1ControlRow()
                 PhoenixNavRow(
@@ -950,24 +955,22 @@ fun SettingsTab(
                 }
             }
 
-            PhoenixNavRow(
-                title = stringResource(Res.string.settings_like_work),
-                detail = stringResource(Res.string.settings_donate_description) + "\nko-fi.com/phoenixredux",
-                leadingIcon = Icons.Default.Favorite,
-                leadingTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                endIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                onClick = { runCatching { uriHandler.openUri("https://ko-fi.com/phoenixredux") } },
-            )
+            OptionalSection(stringResource(Res.string.settings_about_project)) {
+                PhoenixNavRow(
+                    title = stringResource(Res.string.settings_like_work),
+                    detail = stringResource(Res.string.settings_donate_description) + "\nko-fi.com/phoenixredux",
+                    leadingIcon = Icons.Default.Favorite,
+                    leadingTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    endIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                    onClick = { runCatching { uriHandler.openUri("https://ko-fi.com/phoenixredux") } },
+                )
+                PhoenixMutedText(stringResource(Res.string.settings_app_info_description))
+            }
 
             // App version and description
             Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 PhoenixMutedText(
                     stringResource(Res.string.settings_version, DeviceInfo.appVersionName),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                PhoenixMutedText(
-                    stringResource(Res.string.settings_app_info_description),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )

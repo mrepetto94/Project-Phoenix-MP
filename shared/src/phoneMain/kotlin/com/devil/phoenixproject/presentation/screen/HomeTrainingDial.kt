@@ -63,8 +63,6 @@ internal fun homeHistory(
 internal fun HomeTrainingFocus(
     title: String,
     detail: String,
-    today: LocalDate,
-    trainingDays: Set<Int>,
     cycleDay: Int? = null,
     cycleLength: Int = 0,
     completedCycleDays: Set<Int> = emptySet(),
@@ -105,7 +103,7 @@ internal fun HomeTrainingFocus(
                 title, modifier = Modifier.semantics { heading() },
                 style = when {
                     scale > 1.15f || title.length > 22 -> MaterialTheme.typography.headlineSmall
-                    title.length > 12 -> MaterialTheme.typography.headlineMedium
+                    inCycle && title.length > 12 -> MaterialTheme.typography.headlineMedium
                     else -> MaterialTheme.typography.headlineLarge
                 },
                 fontWeight = FontWeight.Bold,
@@ -113,15 +111,9 @@ internal fun HomeTrainingFocus(
             Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
         // At accessibility sizes keep all information in the text column.
-        if (scale <= 1.15f) {
-            if (inCycle && cycleDay != null) {
-                HomeTrainingDial(cycleDay, cycleLength, completedCycleDays, cycleDay.toString(), "/ $cycleLength",
-                    stringResource(Res.string.cycles_day_of, cycleDay, cycleLength))
-            } else {
-                val label = stringResource(Res.string.home_dial_today)
-                HomeTrainingDial(today.dayOfWeek.ordinal + 1, 7, trainingDays, today.day.toString(), label,
-                    stringResource(Res.string.home_dial_week, trainingDays.size))
-            }
+        if (scale <= 1.15f && inCycle && cycleDay != null) {
+            HomeTrainingDial(cycleDay, cycleLength, completedCycleDays, cycleDay.toString(), "/ $cycleLength",
+                stringResource(Res.string.cycles_day_of, cycleDay, cycleLength))
         }
     }
 }

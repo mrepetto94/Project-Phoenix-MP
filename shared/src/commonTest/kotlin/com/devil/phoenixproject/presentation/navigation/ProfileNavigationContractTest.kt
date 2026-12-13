@@ -49,16 +49,16 @@ class ProfileNavigationContractTest {
             .toList()
 
         assertEquals(
-            listOf("ANALYTICS", "INSIGHTS", "HOME", "PROFILE", "SETTINGS"),
+            listOf("ANALYTICS", "HOME", "PROFILE"),
             entries,
         )
-        assertEquals(5, entries.size)
+        assertEquals(3, entries.size)
         assertContains(enumBody, "HOME(NavigationRoutes.Home.route)")
         assertFalse(enumBody.contains("WORKOUT"))
         assertFalse(main.contains("BottomNavItem.WORKOUT"))
 
         listOf(
-            "BottomNavItem.HOME -> Icons.Default.Home",
+            "BottomNavItem.HOME -> Icons.Default.FitnessCenter",
             "BottomNavItem.HOME -> homeContentDescription",
             "BottomNavItem.HOME -> isHomeRoute",
             "BottomNavItem.HOME -> com.devil.phoenixproject.presentation.util.TestTags.NAV_HOME",
@@ -68,18 +68,25 @@ class ProfileNavigationContractTest {
         assertContains(main, "onHomeClick = {")
 
         val bottomBar = bracedBlockFrom(main, "bottomBar =")
-        assertContains(
-            bottomBar,
-            "insightsContentDescription = stringResource(Res.string.nav_insights)",
-        )
+        val topBar = bracedBlockFrom(main, "topBar =")
+        val roots = bracedBlockFrom(main, "val shouldShowBottomBar")
+        for (destination in listOf("SmartInsights", "Settings")) {
+            assertContains(topBar, "NavigationRoutes.$destination")
+            assertFalse(bottomBar.contains("NavigationRoutes.$destination"))
+            assertFalse(roots.contains("NavigationRoutes.$destination"))
+        }
+        assertContains(topBar, "navController.navigate(route.route)")
+        assertContains(topBar, "Res.string.nav_insights")
+        assertContains(topBar, "Res.string.cd_settings")
         assertFalse(bottomBar.contains("Res.string.insights_title"))
 
         mapOf(
-            "values" to ("Home" to "Insights"),
-            "values-de" to ("Startseite" to "Einblicke"),
-            "values-es" to ("Inicio" to "Perspectivas"),
-            "values-nl" to ("Startpagina" to "Inzichten"),
-            "values-fr" to ("Accueil" to "Analyses"),
+            "values" to ("Train" to "Insights"),
+            "values-de" to ("Training" to "Einblicke"),
+            "values-es" to ("Entrenar" to "Perspectivas"),
+            "values-nl" to ("Trainen" to "Inzichten"),
+            "values-it" to ("Allenati" to "Consigli"),
+            "values-fr" to ("Entraînement" to "Analyses"),
         ).forEach { (directory, labels) ->
             val strings = source("src/commonMain/composeResources/$directory/strings.xml")
             assertContains(strings, "<string name=\"cd_home\">${labels.first}</string>")
@@ -88,7 +95,7 @@ class ProfileNavigationContractTest {
     }
 
     @Test
-    fun `five canonical cells fit compact width with equal accessible targets`() {
+    fun `three canonical cells fit compact width with equal accessible targets`() {
         val iteration = bracedBlockFrom(main, "BottomNavItem.entries.forEach")
 
         assertContains(main, ".padding(horizontal = 8.dp)")
@@ -101,7 +108,7 @@ class ProfileNavigationContractTest {
     }
 
     @Test
-    fun `merged tab semantics preserve all five stable navigation tags`() {
+    fun `tabs and contextual actions preserve all five stable navigation tags`() {
         val item = bracedBlockFrom(main, "private fun PhoenixBottomNavigationItem(")
         val clearIndex = item.indexOf(".clearAndSetSemantics")
         val tagIndex = item.indexOf(".testTag(testTag)")

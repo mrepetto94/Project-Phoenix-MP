@@ -26,15 +26,42 @@ private extension UIColor {
 /// plane inside that layer. Its animation never moves any of the hit targets.
 @available(iOS 26.0, *)
 private final class ControlBar: UIView {
-    private static let symbols = [
-        "chart.bar.fill", "sparkles", "house.fill", "person.fill", "gearshape.fill"
-    ]
+    private static let symbols = ["chart.bar.fill", "dumbbell.fill", "person.fill"]
+
+    /// Callback identity changes independently of what the user can see.
+    private struct Snapshot: Equatable {
+        let labels: [String]
+        let spokenLabels: [String]
+        let selection: Int32
+        let accent: Int32
+        let badge: Int32
+        let connectionSymbol: String
+        let compact: Bool
+        let dark: Bool
+        let profileActionLabel: String
+        let reduceMotion: Bool
+
+        init(_ controls: GlassControls) {
+            labels = controls.labels
+            spokenLabels = controls.spokenLabels
+            selection = controls.selectedIndex
+            accent = controls.accentArgb
+            badge = controls.badgeArgb
+            connectionSymbol = controls.connectionSymbol
+            compact = controls.compact
+            dark = controls.dark
+            profileActionLabel = controls.profileActionLabel
+            reduceMotion = controls.reduceMotion
+        }
+    }
+
     private let material = UIVisualEffectView()
     private let selection = UIView()
     private let badge = UIView()
     private var buttons: [UIButton] = []
     private var model: GlassControls?
-    private let profile = 3
+    private var snapshot: Snapshot?
+    private let profile = 2
     private var lastSelection: Int?
     private var lastWidth: CGFloat = 0
     private var titleSize: CGFloat = 0
@@ -55,27 +82,35 @@ private final class ControlBar: UIView {
     required init?(coder: NSCoder) { fatalError("Created by the Compose host") }
 
     func apply(_ next: GlassControls?) {
-        // Dropping the model on release breaks the callback chain to the stack.
-        let previous = model
+        // Always replace callbacks, even when the appearance is unchanged.
         model = next
-        guard let next else { return }
-        let dock = next.connectionSymbol.isEmpty
+        guard let next else {
+            snapshot = nil
+            return
+        }
+        let state = Snapshot(next)
+        guard state != snapshot else { return }
+        let dock = state.connectionSymbol.isEmpty
         let expected = dock ? Self.symbols.count : 1
-        guard next.labels.count == expected, next.spokenLabels.count == expected,
+        guard state.labels.count == expected, state.spokenLabels.count == expected,
               buttons.isEmpty || buttons.count == expected else {
+            snapshot = nil
             isHidden = true
             return
         }
+        let previous = snapshot
+        snapshot = state
         isHidden = false
-        overrideUserInterfaceStyle = next.dark ? .dark : .light
-        if previous == nil || previous?.reduceMotion != next.reduceMotion {
+        overrideUserInterfaceStyle = state.dark ? .dark : .light
+        if previous?.reduceMotion != state.reduceMotion {
             let glass = UIGlassEffect()
-            glass.isInteractive = !next.reduceMotion
+            glass.isInteractive = !state.reduceMotion
             material.effect = glass
+            material.cornerConfiguration = .capsule()
         }
         if buttons.isEmpty {
             accessibilityTraits = dock ? .tabBar : []
-            for index in next.labels.indices {
+            for index in state.labels.indices {
                 let button = UIButton(type: .system)
                 button.tag = index
                 button.addTarget(self, action: #selector(tap(_:)), for: .touchUpInside)
@@ -88,28 +123,28 @@ private final class ControlBar: UIView {
                 material.contentView.addSubview(button)
             }
         }
-        let accent = UIColor(packed: next.accentArgb)
-        selection.backgroundColor = accent.withAlphaComponent(next.dark ? 0.21 : 0.12)
-        badge.backgroundColor = UIColor(packed: next.badgeArgb)
-        badge.isHidden = !dock || next.badgeArgb == 0
+        let accent = UIColor(packed: state.accent)
+        selection.backgroundColor = accent.withAlphaComponent(state.dark ? 0.21 : 0.12)
+        badge.backgroundColor = UIColor(packed: state.badge)
+        badge.isHidden = !dock || state.badge == 0
         for (index, button) in buttons.enumerated() {
-            let selected = index == Int(next.selectedIndex)
-            button.accessibilityLabel = next.spokenLabels[index]
+            let selected = index == Int(state.selection)
+            button.accessibilityLabel = state.spokenLabels[index]
             button.accessibilityTraits = dock && selected ? [.button, .selected] : .button
             if dock && index == profile {
                 button.accessibilityCustomActions = [
-                    UIAccessibilityCustomAction(name: next.profileActionLabel) { [weak self] _ in
+                    UIAccessibilityCustomAction(name: state.profileActionLabel) { [weak self] _ in
                         self?.model?.showProfiles()
                         return true
                     }
                 ]
             }
-            var config = UIButton.Configuration.plain()
+            var config = button.configuration ?? UIButton.Configuration.plain()
             config.contentInsets = .zero
-            config.baseForegroundColor = selected ? accent : .label
-            config.image = UIImage(systemName: dock ? Self.symbols[index] : next.connectionSymbol)
+            config.baseForegroundColor = dock && !selected ? .secondaryLabel : accent
+            config.image = UIImage(systemName: dock ? Self.symbols[index] : state.connectionSymbol)
             config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-                pointSize: dock ? 19 : 18, weight: selected ? .semibold : .medium
+                pointSize: dock ? 18 : 16, weight: selected ? .semibold : .medium, scale: .small
             )
             config.imagePlacement = .top
             config.imagePadding = 3
@@ -120,21 +155,21 @@ private final class ControlBar: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let model, !buttons.isEmpty else { return }
-        let dock = model.connectionSymbol.isEmpty
+        guard let state = snapshot, !buttons.isEmpty else { return }
+        let dock = state.connectionSymbol.isEmpty
         material.frame = bounds.insetBy(dx: 2, dy: 2)
         let row = material.bounds.insetBy(dx: dock ? 5 : 0, dy: dock ? 4 : 0)
         let width = row.width / CGFloat(buttons.count)
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let font = UIFontMetrics(forTextStyle: .caption2)
             .scaledFont(for: .systemFont(ofSize: 11, weight: .semibold), maximumPointSize: 13)
-        let showTitles = dock && !model.compact && model.labels.allSatisfy {
+        let showTitles = dock && !state.compact && state.labels.allSatisfy {
             ($0 as NSString).size(withAttributes: [.font: font]).width <= width - 4
         }
         for (index, button) in buttons.enumerated() {
             let x = row.minX + CGFloat(rtl ? buttons.count - 1 - index : index) * width
             button.frame = CGRect(x: x, y: row.minY, width: width, height: row.height)
-            let title = showTitles ? model.labels[index] : nil
+            let title = showTitles ? state.labels[index] : nil
             if button.configuration?.title != title || (showTitles && titleSize != font.pointSize) {
                 var config = button.configuration
                 config?.title = title
@@ -151,13 +186,13 @@ private final class ControlBar: UIView {
             }
         }
         titleSize = font.pointSize
-        let index = Int(model.selectedIndex)
+        let index = Int(state.selection)
         selection.isHidden = !dock || !buttons.indices.contains(index)
         guard !selection.isHidden else { return }
         let target = buttons[index].frame
         selection.layer.cornerRadius = target.height / 2
-        if let lastSelection, lastSelection != index, lastWidth == width, !model.reduceMotion {
-            UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.86,
+        if let lastSelection, lastSelection != index, lastWidth == width, !state.reduceMotion {
+            UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.86,
                            initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
                 self.selection.frame = target
             }

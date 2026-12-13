@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="p1_back_to_setup">Back to Setup</string>
     <string name="p1_reported_load">On P1 Max • %1$d kg per cable • %2$s</string>
     <string name="p1_awaiting_machine">Waiting for P1 Max…</string>
     <string name="p1_matches_machine">Matches P1 Max</string>
@@ -130,6 +131,14 @@
     <string name="settings_language">Language</string>
     <string name="settings_language_help">Help improve translations</string>
     <string name="p1_whole_routine">Start at set 1 of the routine. Edits made on this screen do not apply.</string>
+    <string name="profile_machine_extras">Lights, velocity and coaching</string>
+    <string name="profile_exercise_and_badges">Exercise history and achievements</string>
+    <string name="profile_training_settings">Timing, sounds and suggestions</string>
+    <string name="settings_accessories">Heart rate and Garmin</string>
+    <string name="settings_storage_tools">Clean up or delete data</string>
+    <string name="settings_about_project">About the project</string>
+    <string name="progress_tools">Import or assess strength</string>
+    <string name="progress_more_charts">More charts</string>
     <string name="p1_choose_trainer">Choose your trainer</string>
     <string name="p1_other_trainer">Other trainer</string>
     <string name="p1_free">Free training</string>
@@ -482,11 +491,11 @@
     <!-- ==================== Ghost Racing ==================== -->
 
     <!-- ==================== Issue 1: AnalyticsScreen ==================== -->
-    <string name="analytics_progress">Progress</string>
+    <string name="analytics_progress">Records</string>
     <string name="analytics_personal_records">Personal Records</string>
     <string name="analytics_no_prs_title">No PRs Yet</string>
     <string name="analytics_no_prs_message">Complete workouts to set personal records!</string>
-    <string name="analytics_dashboard">Dashboard</string>
+    <string name="analytics_dashboard">Trends</string>
     <string name="analytics_history">History</string>
 
     <!-- ==================== Issue 2: SmartInsightsTab ==================== -->
@@ -635,7 +644,7 @@
     <string name="cd_rest_day">Rest day</string>
 
     <!-- Stats / Analytics -->
-    <string name="cd_analytics">Analytics</string>
+    <string name="cd_analytics">Progress</string>
     <string name="cd_achievements">Achievements</string>
     <string name="cd_earned">Earned</string>
     <string name="cd_streak">Streak</string>
@@ -651,7 +660,7 @@
     <string name="cd_confetti">Celebration confetti</string>
     <string name="cd_phoenix_logo">Phoenix logo</string>
     <string name="cd_delete_workout">Delete workout</string>
-    <string name="cd_home">Home</string>
+    <string name="cd_home">Train</string>
     <string name="single_exercise_unavailable">Exercise is no longer available</string>
 
     <!-- ==================== Voice Emergency Stop (Issue #141) ==================== -->
@@ -1368,8 +1377,8 @@
     <string name="insights_workload_intensity_so_what">When peak weight rises alongside dropping volume, consider a lighter recovery session.</string>
     <string name="insights_volume_history_so_what">Build volume gradually (5–10% per week) to avoid excess fatigue.</string>
     <string name="insights_mode_dist_so_what">Use mode distribution to verify variety across Echo, Old School, and specialty modes.</string>
-    <string name="insights_no_insights_title">No Insights Yet</string>
-    <string name="insights_no_insights_message">Complete workouts to unlock insights</string>
+    <string name="insights_no_insights_title">Your first workout</string>
+    <string name="insights_no_insights_message">Save a workout to see your sets, reps and weights here.</string>
     <string name="smart_insights_readiness_title">Training Readiness</string>
     <string name="smart_insights_readiness_time">Acute 7d vs Chronic 28d</string>
     <string name="smart_insights_readiness_so_what">Adjust intensity or prioritize recovery when readiness dips.</string>
@@ -2394,12 +2403,9 @@
     <string name="power_loss_rom_untrusted">Unavailable, reference not established</string>
     <string name="power_loss_rom_percent_of_reference">%1$d% of reference</string>
     <string name="power_loss_trigger_only_row">Working attempt %1$d • trigger observation, no completed rep recorded</string>
-    <string name="tab_stats">Stats</string>
-    <string name="tab_insights">Insights</string>
-    <string name="tab_home">Home</string>
-    <string name="tab_settings">Settings</string>
+    <string name="tab_stats">Progress</string>
+    <string name="tab_home">Train</string>
     <string name="home_dial_today">Today</string>
-    <string name="home_dial_week">Days trained this week: %1$d.</string>
     <string name="home_free_hint">Choose weight and mode after connecting.</string>
     <string name="home_routine_hint">Plan exercises and sets.</string>
     <string name="home_change_routine">Change workout</string>
@@ -2407,4 +2413,7 @@
     <string name="home_start_phoenix_cycle">Start cycle on Phoenix Trainer</string>
     <string name="home_p1_saved_plan">Saved routine without cycle adjustments.</string>
     <string name="home_choose_p1_plan">Or choose a saved routine for P1 Max.</string>
+    <string name="home_pick_routine">Choose routine</string>
+    <string name="home_recent_choice">Select %1$s</string>
+    <string name="home_justlift_hint">For Phoenix Trainer.</string>
 </resources>

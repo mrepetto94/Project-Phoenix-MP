@@ -15,9 +15,8 @@ import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.rememberTextMeasurer
 import projectphoenix.shared.generated.resources.tab_stats
-import projectphoenix.shared.generated.resources.tab_insights
+import projectphoenix.shared.generated.resources.home_dial_today
 import projectphoenix.shared.generated.resources.tab_home
-import projectphoenix.shared.generated.resources.tab_settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -64,7 +63,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
@@ -167,7 +166,6 @@ import projectphoenix.shared.generated.resources.cd_analytics
 import projectphoenix.shared.generated.resources.cd_back
 import projectphoenix.shared.generated.resources.cd_cloud_sync
 import projectphoenix.shared.generated.resources.disconnect
-import projectphoenix.shared.generated.resources.external_workouts
 import projectphoenix.shared.generated.resources.cd_home
 import projectphoenix.shared.generated.resources.cd_open_profile_switcher
 import projectphoenix.shared.generated.resources.cd_profile
@@ -437,15 +435,7 @@ fun EnhancedMainScreen(
     val recoveryRetryFailedMessage = stringResource(Res.string.profile_recovery_retry_failed)
 
     // Helper function to determine if the Home tab owns the current workout-flow route
-    val isHomeRoute = remember(currentRoute) {
-        currentRoute == NavigationRoutes.Home.route ||
-            currentRoute == NavigationRoutes.JustLift.route ||
-            isSingleExerciseRoute(currentRoute) ||
-            currentRoute == NavigationRoutes.DailyRoutines.route ||
-            currentRoute == NavigationRoutes.ActiveWorkout.route ||
-            currentRoute == NavigationRoutes.TrainingCycles.route ||
-            currentRoute.startsWith(NavigationRoutes.CycleEditor.route.replace("/{cycleId}", ""))
-    }
+    val isHomeRoute = currentRoute == NavigationRoutes.Home.route
 
     // Always show TopBar unless in Active Workout or RoutineComplete (HUD handles it)
     val shouldShowTopBar = remember(currentRoute) {
@@ -453,18 +443,13 @@ fun EnhancedMainScreen(
             currentRoute != NavigationRoutes.RoutineComplete.route
     }
 
-    // Show BottomBar only for main tabs
+    // Secondary destinations return to the tab that opened them.
     val shouldShowBottomBar = remember(currentRoute) {
         currentRoute == NavigationRoutes.Home.route ||
-            currentRoute == NavigationRoutes.DailyRoutines.route ||
-            currentRoute == NavigationRoutes.TrainingCycles.route ||
             currentRoute == NavigationRoutes.Analytics.route ||
-            currentRoute == NavigationRoutes.SmartInsights.route ||
-            currentRoute == NavigationRoutes.Profile.route ||
-            currentRoute == NavigationRoutes.Settings.route
+            currentRoute == NavigationRoutes.Profile.route
     }
 
-    // Show back button only on non-bottom-bar sub-screens (never on root 5 tabs)
     val showBackButton = remember(shouldShowBottomBar) {
         !shouldShowBottomBar
     }
@@ -528,7 +513,9 @@ fun EnhancedMainScreen(
                 )
             }
             val visibleTopBarTitle = if (currentRoute == NavigationRoutes.Home.route) {
-                stringResource(Res.string.external_workouts)
+                stringResource(Res.string.home_dial_today)
+            } else if (currentRoute == NavigationRoutes.Analytics.route) {
+                stringResource(Res.string.tab_stats)
             } else if (useCompactTopBar || currentRoute == NavigationRoutes.SmartInsights.route) {
                 getCompactScreenTitle(
                     route = currentRoute,
@@ -554,8 +541,9 @@ fun EnhancedMainScreen(
                             title = {
                                 val typography = MaterialTheme.typography
                                 val titleStyle = when {
-                                    useCompactTopBar || hasScreenActions -> typography.titleMedium
+                                    useCompactTopBar -> typography.titleMedium
                                     shouldShowBottomBar -> typography.headlineMedium
+                                    hasScreenActions -> typography.titleMedium
                                     else -> typography.titleLarge
                                 }
                                 val measurer = rememberTextMeasurer()
@@ -570,7 +558,7 @@ fun EnhancedMainScreen(
                                         text = visibleTopBarTitle,
                                         modifier = Modifier.clearAndSetSemantics {
                                             heading()
-                                            contentDescription = fullTopBarTitle
+                                            contentDescription = if (shouldShowBottomBar) visibleTopBarTitle else fullTopBarTitle
                                         },
                                         style = style,
                                         fontWeight = FontWeight.Bold,
@@ -637,20 +625,43 @@ fun EnhancedMainScreen(
                                     )
                                 }
 
-                                // Connection status icon with text label
-                                ConnectionStatusIndicator(
-                                    connectionState = connectionState,
-                                    compact = useCompactTopBar || screenActions != null || showBackButton ||
-                                        (currentRoute == NavigationRoutes.Home.route && canChooseTrainer),
-                                    onToggleConnection = {
-                                        when {
-                                            machineSafetyRecoveryInProgress -> Unit
-                                            connectionState is ConnectionState.Connected -> viewModel.disconnect()
-                                            canChooseTrainer -> trainerDialog = TrainerDialog.CHOOSE
-                                            else -> viewModel.ensureConnection(onConnected = {})
-                                        }
-                                    },
-                                )
+                                val progress = currentRoute == NavigationRoutes.Analytics.route
+                                val profile = currentRoute == NavigationRoutes.Profile.route
+                                if (progress || profile) {
+                                    val route = if (progress) NavigationRoutes.SmartInsights else NavigationRoutes.Settings
+                                    IconButton(
+                                        modifier = Modifier.testTag(
+                                            if (progress) com.devil.phoenixproject.presentation.util.TestTags.NAV_INSIGHTS
+                                            else com.devil.phoenixproject.presentation.util.TestTags.NAV_SETTINGS,
+                                        ),
+                                        onClick = {
+                                            navController.navigate(route.route) { launchSingleTop = true }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (progress) Icons.Default.AutoAwesome else Icons.Default.Settings,
+                                            contentDescription = stringResource(
+                                                if (progress) Res.string.nav_insights else Res.string.cd_settings,
+                                            ),
+                                        )
+                                    }
+                                }
+                                // Keep an active machine visible, even outside the training tab.
+                                if ((!progress && !profile) || !canChooseTrainer) {
+                                    ConnectionStatusIndicator(
+                                        connectionState = connectionState,
+                                        compact = progress || profile || useCompactTopBar || screenActions != null || showBackButton ||
+                                            (currentRoute == NavigationRoutes.Home.route && canChooseTrainer),
+                                        onToggleConnection = {
+                                            when {
+                                                machineSafetyRecoveryInProgress -> Unit
+                                                connectionState is ConnectionState.Connected -> viewModel.disconnect()
+                                                canChooseTrainer -> trainerDialog = TrainerDialog.CHOOSE
+                                                else -> viewModel.ensureConnection(onConnected = {})
+                                            }
+                                        },
+                                    )
+                                }
                             },
                         )
                     }
@@ -664,10 +675,8 @@ fun EnhancedMainScreen(
                             analyticsLabel = stringResource(Res.string.tab_stats),
                             analyticsContentDescription = stringResource(Res.string.cd_analytics),
                             homeContentDescription = stringResource(Res.string.cd_home),
-                            insightsContentDescription = stringResource(Res.string.nav_insights),
                             profileContentDescription = profileContentDescription,
                             openProfileSwitcherDescription = openProfileSwitcherDescription,
-                            settingsContentDescription = stringResource(Res.string.cd_settings),
                             profileBadgeColor = activeProfileBadgeColor,
                             onAnalyticsClick = {
                                 if (currentRoute != NavigationRoutes.Analytics.route) {
@@ -686,15 +695,6 @@ fun EnhancedMainScreen(
                                     }
                                 }
                             },
-                            onInsightsClick = {
-                                if (currentRoute != NavigationRoutes.SmartInsights.route) {
-                                    navController.navigate(NavigationRoutes.SmartInsights.route) {
-                                        popUpTo(NavigationRoutes.Home.route) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
                             onProfileClick = {
                                 if (currentRoute != NavigationRoutes.Profile.route) {
                                     navController.navigate(NavigationRoutes.Profile.route) {
@@ -707,15 +707,6 @@ fun EnhancedMainScreen(
                             onProfileLongClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                 profileSwitcherViewModel.openSwitcher()
-                            },
-                            onSettingsClick = {
-                                if (currentRoute != NavigationRoutes.Settings.route) {
-                                    navController.navigate(NavigationRoutes.Settings.route) {
-                                        popUpTo(NavigationRoutes.Home.route) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
                             },
                         )
                     }
@@ -902,25 +893,19 @@ internal fun PhoenixBottomNavigationBar(
     analyticsLabel: String,
     analyticsContentDescription: String,
     homeContentDescription: String,
-    insightsContentDescription: String,
     profileContentDescription: String,
     openProfileSwitcherDescription: String,
-    settingsContentDescription: String,
     profileBadgeColor: Color?,
     onAnalyticsClick: () -> Unit,
     onHomeClick: () -> Unit,
-    onInsightsClick: () -> Unit,
     onProfileClick: () -> Unit,
     onProfileLongClick: () -> Unit,
-    onSettingsClick: () -> Unit,
 ) {
     val containerColor = phoenixBottomNavigationContainerColor(MaterialTheme.colorScheme)
     val labels = mapOf(
         BottomNavItem.ANALYTICS to analyticsLabel,
-        BottomNavItem.INSIGHTS to stringResource(Res.string.tab_insights),
         BottomNavItem.HOME to stringResource(Res.string.tab_home),
         BottomNavItem.PROFILE to profileContentDescription,
-        BottomNavItem.SETTINGS to stringResource(Res.string.tab_settings),
     )
     val nativeBar = LocalGlassControls.current
     val settings = LocalPlatformAccessibilitySettings.current
@@ -934,8 +919,7 @@ internal fun PhoenixBottomNavigationBar(
         nativeBar(
             GlassControls(
                 labels = BottomNavItem.entries.map { labels.getValue(it) },
-                spokenLabels = listOf(analyticsContentDescription, insightsContentDescription,
-                    homeContentDescription, profileContentDescription, settingsContentDescription),
+                spokenLabels = listOf(analyticsContentDescription, homeContentDescription, profileContentDescription),
                 selectedIndex = selected?.ordinal ?: -1,
                 accentArgb = scheme.primary.toArgb(),
                 badgeArgb = profileBadgeColor?.toArgb() ?: 0,
@@ -943,7 +927,7 @@ internal fun PhoenixBottomNavigationBar(
                 compact = compact,
                 reduceMotion = settings.reduceMotion,
                 profileActionLabel = openProfileSwitcherDescription,
-                actions = listOf(onAnalyticsClick, onInsightsClick, onHomeClick, onProfileClick, onSettingsClick),
+                actions = listOf(onAnalyticsClick, onHomeClick, onProfileClick),
                 switchProfile = onProfileLongClick,
             ),
             Modifier.fillMaxWidth().navigationBarsPadding()
@@ -966,7 +950,7 @@ internal fun PhoenixBottomNavigationBar(
                 .phoenixGlass(CircleShape)
                 .padding(Spacing.extraSmall),
         ) {
-            // At large Dynamic Type sizes switch the whole bar to icons. All five
+            // At large Dynamic Type sizes switch the whole bar to icons. All three
             // targets keep their full accessibility labels and long-press actions.
             val gap = Spacing.extraSmall
             val cellWidth = (maxWidth - gap * (labels.size - 1)) / labels.size
@@ -977,10 +961,8 @@ internal fun PhoenixBottomNavigationBar(
             val activeTab = BottomNavItem.entries.firstOrNull { item ->
                 when (item) {
                     BottomNavItem.ANALYTICS -> currentRoute == NavigationRoutes.Analytics.route
-                    BottomNavItem.INSIGHTS -> currentRoute == NavigationRoutes.SmartInsights.route
                     BottomNavItem.HOME -> isHomeRoute
                     BottomNavItem.PROFILE -> currentRoute == NavigationRoutes.Profile.route
-                    BottomNavItem.SETTINGS -> currentRoute == NavigationRoutes.Settings.route
                 }
             }
             // One moving selection behind the row. Hit targets and semantics stay fixed.
@@ -1015,40 +997,30 @@ internal fun PhoenixBottomNavigationBar(
                 BottomNavItem.entries.forEach { item ->
                     val icon = when (item) {
                         BottomNavItem.ANALYTICS -> Icons.Default.BarChart
-                        BottomNavItem.INSIGHTS -> Icons.Default.AutoAwesome
-                        BottomNavItem.HOME -> Icons.Default.Home
+                        BottomNavItem.HOME -> Icons.Default.FitnessCenter
                         BottomNavItem.PROFILE -> Icons.Default.Person
-                        BottomNavItem.SETTINGS -> Icons.Default.Settings
                     }
                     val label = labels.getValue(item).takeIf { showLabels }
                     val contentDescription = when (item) {
                         BottomNavItem.ANALYTICS -> analyticsContentDescription
-                        BottomNavItem.INSIGHTS -> insightsContentDescription
                         BottomNavItem.HOME -> homeContentDescription
                         BottomNavItem.PROFILE -> profileContentDescription
-                        BottomNavItem.SETTINGS -> settingsContentDescription
                     }
                     val selected = item == activeTab
                     val testTag = when (item) {
                         BottomNavItem.ANALYTICS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_ANALYTICS
-                        BottomNavItem.INSIGHTS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_INSIGHTS
                         BottomNavItem.HOME -> com.devil.phoenixproject.presentation.util.TestTags.NAV_HOME
                         BottomNavItem.PROFILE -> com.devil.phoenixproject.presentation.util.TestTags.NAV_PROFILE
-                        BottomNavItem.SETTINGS -> com.devil.phoenixproject.presentation.util.TestTags.NAV_SETTINGS
                     }
                     val onClick = when (item) {
                         BottomNavItem.ANALYTICS -> onAnalyticsClick
-                        BottomNavItem.INSIGHTS -> onInsightsClick
                         BottomNavItem.HOME -> onHomeClick
                         BottomNavItem.PROFILE -> onProfileClick
-                        BottomNavItem.SETTINGS -> onSettingsClick
                     }
                     val itemLongClick = when (item) {
                         BottomNavItem.PROFILE -> onProfileLongClick
                         BottomNavItem.ANALYTICS,
-                        BottomNavItem.INSIGHTS,
                         BottomNavItem.HOME,
-                        BottomNavItem.SETTINGS,
                         -> null
                     }
                     PhoenixBottomNavigationItem(
@@ -1583,7 +1555,7 @@ private fun getCompactScreenTitle(
         compactReviewFallback = compactReviewFallback,
     )?.let { return it }
     return when {
-        route == NavigationRoutes.Home.route -> stringResource(Res.string.external_workouts)
+        route == NavigationRoutes.Home.route -> stringResource(Res.string.home_dial_today)
         route == NavigationRoutes.DailyRoutines.route -> stringResource(Res.string.home_action_routines)
         route == NavigationRoutes.TrainingCycles.route -> stringResource(Res.string.home_action_cycles)
         route == NavigationRoutes.SmartInsights.route -> stringResource(Res.string.nav_insights)

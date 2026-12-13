@@ -9,6 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
+import com.devil.phoenixproject.presentation.util.LocalWindowSizeClass
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -30,7 +38,10 @@ import projectphoenix.shared.generated.resources.home_routine_hint
 import projectphoenix.shared.generated.resources.cycles_day_of
 import projectphoenix.shared.generated.resources.p1_free
 import projectphoenix.shared.generated.resources.routines_more_options
-import projectphoenix.shared.generated.resources.nav_choose_workout
+import projectphoenix.shared.generated.resources.home_pick_routine
+import projectphoenix.shared.generated.resources.home_recent_choice
+import projectphoenix.shared.generated.resources.home_justlift_hint
+import androidx.compose.material.icons.filled.History
 import projectphoenix.shared.generated.resources.routine_overview_sets_count
 import projectphoenix.shared.generated.resources.exercise_count_one
 import projectphoenix.shared.generated.resources.exercise_count_other
@@ -221,36 +232,27 @@ fun HomeScreen(
     }
 
     PhoenixScreenBackground {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxSize(),
-            contentPadding = PhoenixScreenDefaults.ContentPadding,
-            verticalArrangement = Arrangement.spacedBy(Spacing.large),
+        HomeLaunchPad(
+            onConnectP1 = onConnectP1,
+            hasHistory = recentActivityHistory.isNotEmpty() || trainingDays.isNotEmpty(),
+            completedCycleDays = cycleProgress?.completedDays.orEmpty(),
+            lastUsed = lastUsed,
+            choices = remember(routines, activeProfile?.id) {
+                routines.filter { it.profileId == activeProfile?.id && it.exercises.isNotEmpty() }
+            },
+            activeCycle = cycle,
+            currentDayNumber = currentCycleDayNumber,
+            currentDayName = currentCycleDay?.name,
+            currentRoutine = currentCycleRoutine,
+            runnableCycleStart = runnableCycleStart,
+            onStartCycleWorkout = ::startCycleWorkout,
+            onJustLift = { navController.navigate(NavigationRoutes.JustLift.route) },
+            assessmentProfileId = assessmentProfileId,
+            onNavigateToStrengthAssessment = onNavigateToStrengthAssessment,
+            onSingleExercise = { navController.navigate(NavigationRoutes.SingleExercise.route) },
+            onRoutines = { navController.navigate(NavigationRoutes.DailyRoutines.route) },
+            onCycles = { navController.navigate(NavigationRoutes.TrainingCycles.route) },
         ) {
-            item(key = "launch-pad") {
-                HomeLaunchPad(
-                    onConnectP1 = onConnectP1,
-                    today = today,
-                    trainingDays = trainingDays,
-                    completedCycleDays = cycleProgress?.completedDays.orEmpty(),
-                    lastUsed = lastUsed,
-                    choices = remember(routines, activeProfile?.id) {
-                        routines.filter { it.profileId == activeProfile?.id && it.exercises.isNotEmpty() }
-                    },
-                    activeCycle = cycle,
-                    currentDayNumber = currentCycleDayNumber,
-                    currentDayName = currentCycleDay?.name,
-                    currentRoutine = currentCycleRoutine,
-                    runnableCycleStart = runnableCycleStart,
-                    onStartCycleWorkout = ::startCycleWorkout,
-                    onJustLift = { navController.navigate(NavigationRoutes.JustLift.route) },
-                    assessmentProfileId = assessmentProfileId,
-                    onNavigateToStrengthAssessment = onNavigateToStrengthAssessment,
-                    onSingleExercise = { navController.navigate(NavigationRoutes.SingleExercise.route) },
-                    onRoutines = { navController.navigate(NavigationRoutes.DailyRoutines.route) },
-                    onCycles = { navController.navigate(NavigationRoutes.TrainingCycles.route) },
-                )
-            }
-
             if (trainingDays.isNotEmpty() || (workoutStreak ?: 0) > 0) item(key = "weekly-compliance") {
                 WeeklyComplianceStrip(trainingDays, workoutStreak, today)
             }
@@ -306,10 +308,10 @@ internal fun HomeLaunchPad(
     onCycles: () -> Unit,
     onConnectP1: ((String?) -> Unit)? = null,
     choices: List<Routine> = emptyList(),
-    today: LocalDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
-    trainingDays: Set<Int> = emptySet(),
+    hasHistory: Boolean = false,
     completedCycleDays: Set<Int> = emptySet(),
     lastUsed: Map<String, Long> = emptyMap(),
+    history: LazyListScope.() -> Unit = {},
 ) {
     var pickedId by remember(assessmentProfileId, activeCycle?.id, choices.firstOrNull()?.profileId) { mutableStateOf<String?>(null) }
     val picked = choices.firstOrNull { it.id == pickedId }
@@ -317,166 +319,268 @@ internal fun HomeLaunchPad(
     var more by remember { mutableStateOf(false) }
     val canStartCycle = runnableCycleStart != null
     val connect = onConnectP1
-    Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing)) {
-        if (activeCycle != null && runnableCycleStart != null && currentRoutine != null) {
-            HomeTrainingFocus(
-                title = currentRoutine.name,
-                detail = listOfNotNull(
-                    stringResource(Res.string.cycles_day_of, currentDayNumber, activeCycle.days.size),
-                    currentDayName?.takeUnless { it == currentRoutine.name },
-                ).joinToString(" • "),
-                today = today,
-                trainingDays = trainingDays,
-                cycleDay = currentDayNumber,
-                cycleLength = activeCycle.days.size,
-                completedCycleDays = completedCycleDays,
-                actionLabel = activeCycle.name,
-                onClick = onCycles,
-            )
-        } else if (activeCycle != null) {
-            val isRest = activeCycle.days.any { it.dayNumber == currentDayNumber && it.isRestDay }
-            PhoenixNavRow(
-                title = activeCycle.name,
-                detail = listOfNotNull(
-                    stringResource(Res.string.cycles_day_numbered, currentDayNumber),
-                    currentDayName?.takeUnless { isRest },
-                    if (isRest) stringResource(Res.string.cd_rest_day)
-                    else currentRoutine?.name ?: stringResource(Res.string.home_no_routine_assigned),
-                ).distinct().joinToString(" • "),
-                onClick = onCycles,
-            )
-        }
+    val canChoose = choices.isNotEmpty()
+    val picking = choosing && canChoose && connect != null
+    val byRecency = remember(choices, lastUsed) { choices.sortedByDescending { lastUsed[it.id] } }
+    val recent = byRecency.firstOrNull()?.takeIf { lastUsed.containsKey(it.id) }
+    var preview by remember(pickedId) { mutableStateOf(false) }
+    val scroll = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val titleOffset = with(LocalDensity.current) { (if (canStartCycle) 280.dp else 96.dp).roundToPx() }
+    val titleScrolledAway by remember(scroll, titleOffset) {
+        derivedStateOf { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset >= titleOffset }
+    }
+    fun selectRoutine(id: String?) {
+        pickedId = id
+        choosing = false
+        scope.launch { scroll.scrollToItem(0) }
+    }
+    val windowHeight = LocalWindowSizeClass.current.heightDp
+    val illustrate = connect != null && activeCycle == null && !canChoose && !hasHistory &&
+        windowHeight >= 700.dp && LocalDensity.current.fontScale <= 1.15f
 
-        // Cycle progression and resume belong to Phoenix Trainer. The independent
-        // P1 picker below always starts in free mode, even on a scheduled day.
-        if (runnableCycleStart != null) {
-            PhoenixButton(
-                label = stringResource(Res.string.home_start_phoenix_cycle),
-                onClick = { onStartCycleWorkout(runnableCycleStart) },
-                modifier = Modifier.fillMaxWidth(),
-                style = if (connect == null) PhoenixButtonStyle.Primary else PhoenixButtonStyle.Secondary,
-                icon = Icons.Default.PlayArrow,
-                height = Spacing.huge + Spacing.small,
-            )
-        }
-        if (connect != null) {
-            val plan = remember(picked) { picked?.let { InnodigymP1Routine.from(it) } }
-            val title = picked?.name ?: stringResource(Res.string.p1_free)
-            val detail = if (picked == null || plan == null) stringResource(Res.string.home_free_hint) else {
-                val count = picked.exercises.size
-                val exercises = if (count == 1) stringResource(Res.string.exercise_count_one)
-                    else stringResource(Res.string.exercise_count_other, count)
-                val sets = if (plan.sets.size == 1) stringResource(Res.string.home_recent_activity_one_set)
-                    else stringResource(Res.string.routine_overview_sets_count, plan.sets.size)
-                exercises + " • " + sets
-            }
-            val canChoose = choices.isNotEmpty()
-            if (canStartCycle) {
-                // Show just one dial. The cycle and the selected saved routine may have
-                // the same name, but only the stock route includes cycle adjustments.
-                val explanation = if (picked == null) stringResource(Res.string.home_choose_p1_plan) else
-                    detail + "\n" + stringResource(Res.string.home_p1_saved_plan)
-                if (canChoose) {
-                    HomeDisclosure(title, explanation, choosing) { choosing = !choosing }
-                } else {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                }
-            } else {
-                HomeTrainingFocus(
-                    title = title,
-                    detail = detail,
-                    today = today,
-                    trainingDays = trainingDays,
-                    expanded = if (canChoose) choosing else null,
-                    actionLabel = if (canChoose) stringResource(
-                        if (picked == null) Res.string.nav_choose_workout else Res.string.home_change_routine,
-                    ) else null,
-                    onClick = if (canChoose) ({ choosing = !choosing }) else null,
-                )
-            }
-            if (choosing && canChoose) {
-                // Rank by local history only. A recommendation never changes the connected plan.
-                val byRecency = remember(choices, lastUsed) { choices.sortedByDescending { lastUsed[it.id] } }
-                PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
-                    for ((index, choice) in (listOf(null) + byRecency).withIndex()) {
-                        if (index > 0) HomeSeparator()
-                        val last = choice?.let { lastUsed[it.id] }
-                        val selectedChoice = choice?.id == picked?.id
+    Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            state = scroll,
+            // The illustration gets breathing room on taller screens. Expanding the
+            // menu must not shift the visible rows under the user's finger.
+            contentPadding = if (illustrate) PaddingValues(
+                start = PhoenixScreenDefaults.HorizontalPadding,
+                end = PhoenixScreenDefaults.HorizontalPadding,
+                top = ((windowHeight - 640.dp) * .28f).coerceIn(Spacing.medium, 72.dp),
+                bottom = Spacing.large,
+            ) else PhoenixScreenDefaults.ContentPadding,
+            verticalArrangement = Arrangement.spacedBy(Spacing.large),
+        ) {
+            item(key = "launch-pad") {
+                Column(verticalArrangement = Arrangement.spacedBy(PhoenixScreenDefaults.SectionSpacing)) {
+                    if (activeCycle != null && runnableCycleStart != null && currentRoutine != null) {
+                        HomeTrainingFocus(
+                            title = currentRoutine.name,
+                            detail = listOfNotNull(
+                                stringResource(Res.string.cycles_day_of, currentDayNumber, activeCycle.days.size),
+                                currentDayName?.takeUnless { it == currentRoutine.name },
+                            ).joinToString(" • "),
+                            cycleDay = currentDayNumber,
+                            cycleLength = activeCycle.days.size,
+                            completedCycleDays = completedCycleDays,
+                            actionLabel = activeCycle.name,
+                            onClick = onCycles,
+                        )
+                    } else if (activeCycle != null) {
+                        val isRest = activeCycle.days.any { it.dayNumber == currentDayNumber && it.isRestDay }
                         PhoenixNavRow(
-                            title = choice?.name ?: stringResource(Res.string.p1_free),
-                            detail = last?.let {
-                                stringResource(Res.string.home_last_session, KmpUtils.formatTimestamp(
-                                    it, stringResource(Res.string.home_recent_activity_date_pattern),
-                                ))
-                            },
-                            modifier = Modifier.semantics { selected = selectedChoice },
-                            endIcon = if (selectedChoice) Icons.Default.Check else null,
-                            onClick = {
-                                pickedId = choice?.id
-                                choosing = false
-                            },
+                            title = activeCycle.name,
+                            detail = listOfNotNull(
+                                stringResource(Res.string.cycles_day_numbered, currentDayNumber),
+                                currentDayName?.takeUnless { isRest },
+                                if (isRest) stringResource(Res.string.cd_rest_day)
+                                else currentRoutine?.name ?: stringResource(Res.string.home_no_routine_assigned),
+                            ).distinct().joinToString(" • "),
+                            onClick = onCycles,
                         )
                     }
-                }
-            } else if (plan != null && plan.sets.isNotEmpty()) {
-                var preview by remember(pickedId) { mutableStateOf(false) }
-                PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
-                    HomeDisclosure(stringResource(Res.string.action_preview), null, preview) { preview = !preview }
-                    if (preview) P1RoutinePreview(plan)
+
+                    // Cycle progression and resume belong to Phoenix Trainer. The independent
+                    // P1 picker below always starts in free mode, even on a scheduled day.
+                    if (runnableCycleStart != null) {
+                        PhoenixButton(
+                            label = stringResource(Res.string.home_start_phoenix_cycle),
+                            onClick = { onStartCycleWorkout(runnableCycleStart) },
+                            modifier = Modifier.fillMaxWidth(),
+                            style = if (connect == null) PhoenixButtonStyle.Primary else PhoenixButtonStyle.Secondary,
+                            icon = Icons.Default.PlayArrow,
+                            height = Spacing.huge + Spacing.small,
+                        )
+                    }
+                    if (connect != null) {
+                        val plan = remember(picked) { picked?.let { InnodigymP1Routine.from(it) } }
+                        val title = picked?.name ?: stringResource(Res.string.p1_free)
+                        val detail = if (picked == null || plan == null) stringResource(Res.string.home_free_hint) else {
+                            val count = picked.exercises.size
+                            val exercises = if (count == 1) stringResource(Res.string.exercise_count_one)
+                                else stringResource(Res.string.exercise_count_other, count)
+                            val sets = if (plan.sets.size == 1) stringResource(Res.string.home_recent_activity_one_set)
+                                else stringResource(Res.string.routine_overview_sets_count, plan.sets.size)
+                            exercises + " • " + sets
+                        }
+                        if (illustrate) {
+                            P1DeviceIllustration(Modifier.fillMaxWidth().height((windowHeight * .184f).coerceIn(130.dp, 168.dp)))
+                        }
+                        if (canStartCycle) {
+                            // Show just one dial. The cycle and the selected saved routine may have
+                            // the same name, but only the stock route includes cycle adjustments.
+                            val explanation = if (picked == null) stringResource(Res.string.home_choose_p1_plan) else
+                                detail + "\n" + stringResource(Res.string.home_p1_saved_plan)
+                            if (canChoose) {
+                                HomeDisclosure(title, explanation, choosing) { choosing = !choosing }
+                            } else {
+                                Text(title, style = MaterialTheme.typography.titleMedium)
+                            }
+                        } else {
+                            HomeTrainingFocus(
+                                title = title,
+                                detail = detail,
+                                expanded = if (canChoose) choosing else null,
+                                actionLabel = if (canChoose) stringResource(
+                                    if (picked == null) Res.string.home_pick_routine else Res.string.home_change_routine,
+                                ) else null,
+                                onClick = if (canChoose) ({ choosing = !choosing }) else null,
+                            )
+                        }
+                        if (picking) {
+                            PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+                                for ((index, choice) in (listOf(null) + byRecency).withIndex()) {
+                                    if (index > 0) HomeSeparator()
+                                    val last = choice?.let { lastUsed[it.id] }
+                                    val selectedChoice = choice?.id == picked?.id
+                                    PhoenixNavRow(
+                                        title = choice?.name ?: stringResource(Res.string.p1_free),
+                                        detail = last?.let {
+                                            stringResource(Res.string.home_last_session, KmpUtils.formatTimestamp(
+                                                it, stringResource(Res.string.home_recent_activity_date_pattern),
+                                            ))
+                                        },
+                                        modifier = Modifier.semantics { selected = selectedChoice },
+                                        endIcon = if (selectedChoice) Icons.Default.Check else null,
+                                        onClick = { selectRoutine(choice?.id) },
+                                    )
+                                }
+                            }
+                        } else if (plan != null && plan.sets.isNotEmpty()) {
+                            PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+                                HomeDisclosure(stringResource(Res.string.action_preview), null, preview) { preview = !preview }
+                                if (preview) P1RoutinePreview(plan)
+                            }
+                        } else if (recent != null && picked == null) {
+                            // Selecting a previous workout only changes the offline preview.
+                            PhoenixNavRow(
+                                title = stringResource(Res.string.home_recent_choice, recent.name),
+                                detail = stringResource(
+                                    Res.string.home_last_session,
+                                    KmpUtils.formatTimestamp(
+                                        lastUsed.getValue(recent.id), stringResource(Res.string.home_recent_activity_date_pattern),
+                                    ),
+                                ),
+                                leadingIcon = Icons.Default.History,
+                                onClick = { selectRoutine(recent.id) },
+                            )
+                        }
+                    }
+
+                    if (connect == null && !canStartCycle) {
+                        val description = stringResource(Res.string.home_cd_open_just_lift)
+                        PhoenixButton(
+                            label = stringResource(Res.string.just_lift),
+                            onClick = onJustLift,
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
+                            style = PhoenixButtonStyle.Primary,
+                            icon = Icons.Default.PlayArrow,
+                            height = 58.dp,
+                        )
+                    }
+
+                    HomeSecondaryActions(
+                        showRoutineHint = connect != null && choices.isEmpty(),
+                        showJustLift = canStartCycle || connect != null,
+                        onJustLift = onJustLift,
+                        onSingleExercise = onSingleExercise,
+                        onRoutines = onRoutines,
+                        onCycles = onCycles,
+                        assessmentProfileId = assessmentProfileId,
+                        onNavigateToStrengthAssessment = onNavigateToStrengthAssessment,
+                        more = more,
+                        onToggle = { more = !more },
+                    )
                 }
             }
+            history()
         }
 
-        if (connect != null || !canStartCycle) {
-            val description = stringResource(
-                if (connect != null) Res.string.p1_connect_direct else Res.string.home_cd_open_just_lift,
-            )
-            PhoenixButton(
-                label = if (connect != null) description else stringResource(Res.string.just_lift),
-                onClick = { if (connect != null) connect(picked?.id) else onJustLift() },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
-                style = PhoenixButtonStyle.Primary,
-                icon = if (connect != null) Icons.Default.Bluetooth else Icons.Default.PlayArrow,
-                height = Spacing.huge + Spacing.small,
-            )
+        // This thumb target belongs to P1 only. A change of trainer state cannot
+        // replace it with a stock start button while the finger is coming down.
+        if (connect != null) {
+            val description = stringResource(Res.string.p1_connect_direct)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(
+                    horizontal = PhoenixScreenDefaults.HorizontalPadding, vertical = Spacing.small,
+                ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.small),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (picked != null && titleScrolledAway) {
+                    Text(
+                        picked.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                PhoenixButton(
+                    label = description,
+                    onClick = { connect(picked?.id) },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
+                    style = PhoenixButtonStyle.Primary,
+                    enabled = !picking,
+                    icon = Icons.Default.Bluetooth,
+                    height = 58.dp,
+                )
+            }
         }
+    }
+}
 
-        val actions = buildHomeShortcutActions(
-            onSingleExercise = onSingleExercise,
-            onRoutines = onRoutines,
-            onCycles = onCycles,
-            singleExerciseLabel = stringResource(Res.string.nav_single_exercise),
-            singleExerciseContentDescription = stringResource(Res.string.home_cd_open_single_exercise),
-            routinesLabel = stringResource(Res.string.home_action_routines),
-            routinesContentDescription = stringResource(Res.string.home_cd_open_routines),
-            cyclesLabel = stringResource(Res.string.home_action_cycles),
-            cyclesContentDescription = stringResource(Res.string.home_cd_open_cycles),
+@Composable
+private fun HomeSecondaryActions(
+    showRoutineHint: Boolean,
+    showJustLift: Boolean,
+    onJustLift: () -> Unit,
+    onSingleExercise: () -> Unit,
+    onRoutines: () -> Unit,
+    onCycles: () -> Unit,
+    assessmentProfileId: String?,
+    onNavigateToStrengthAssessment: (String) -> Unit,
+    more: Boolean,
+    onToggle: () -> Unit,
+) {
+    val actions = buildHomeShortcutActions(
+        onSingleExercise = onSingleExercise,
+        onRoutines = onRoutines,
+        onCycles = onCycles,
+        singleExerciseLabel = stringResource(Res.string.nav_single_exercise),
+        singleExerciseContentDescription = stringResource(Res.string.home_cd_open_single_exercise),
+        routinesLabel = stringResource(Res.string.home_action_routines),
+        routinesContentDescription = stringResource(Res.string.home_cd_open_routines),
+        cyclesLabel = stringResource(Res.string.home_action_cycles),
+        cyclesContentDescription = stringResource(Res.string.home_cd_open_cycles),
+    )
+    PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
+        val routinesAction = actions[1]
+        HomeShortcutRow(
+            routinesAction.label, routinesAction.contentDescription, routinesAction.icon, routinesAction.onClick,
+            detail = if (showRoutineHint) stringResource(Res.string.home_routine_hint) else null,
         )
-        PhoenixGroupCard(contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.Top) {
-            val routinesAction = actions[1]
-            HomeShortcutRow(
-                routinesAction.label, routinesAction.contentDescription, routinesAction.icon, routinesAction.onClick,
-                detail = if (connect != null && choices.isEmpty()) stringResource(Res.string.home_routine_hint) else null,
-            )
-            HomeSeparator()
-            if (canStartCycle || connect != null) {
+        HomeSeparator()
+        HomeDisclosure(stringResource(Res.string.routines_more_options), null, more, onToggle)
+        if (more) {
+            if (showJustLift) {
+                HomeSeparator()
                 HomeShortcutRow(
                     label = stringResource(Res.string.just_lift),
                     description = stringResource(Res.string.home_cd_open_just_lift),
                     icon = Icons.Default.PlayArrow,
+                    detail = stringResource(Res.string.home_justlift_hint),
                     onClick = onJustLift,
                 )
-                HomeSeparator()
             }
-            HomeDisclosure(stringResource(Res.string.routines_more_options), null, more) { more = !more }
-            if (more) {
-                for (action in listOf(actions.first(), actions.last())) {
-                    HomeSeparator()
-                    HomeShortcutRow(action.label, action.contentDescription, action.icon, action.onClick, action.enabled)
-                }
+            for (action in listOf(actions.first(), actions.last())) {
                 HomeSeparator()
-                HomeAssessmentShortcut(assessmentProfileId, onNavigateToStrengthAssessment)
+                HomeShortcutRow(action.label, action.contentDescription, action.icon, action.onClick, action.enabled)
             }
+            HomeSeparator()
+            HomeAssessmentShortcut(assessmentProfileId, onNavigateToStrengthAssessment)
         }
     }
 }

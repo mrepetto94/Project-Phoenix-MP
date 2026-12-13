@@ -385,9 +385,11 @@ class SettingsProfileRenderTest {
             }
         }
         rule.onNodeWithText("Switch Profile").performClick()
-        rule.onNodeWithText("Achievements").performClick()
-        rule.onNodeWithText("Equipment Rack").performClick()
-        rule.onNodeWithText("Custom Equipment").performClick()
+        rule.onNodeWithText("Equipment Rack").performScrollTo().performClick()
+        rule.onNodeWithText("Custom Equipment").performScrollTo().performClick()
+        rule.onNodeWithText("Achievements").assertDoesNotExist()
+        rule.onNodeWithText("Exercise history and achievements").performScrollTo().performClick()
+        rule.onNodeWithText("Achievements").performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals(1, switches)
             assertEquals(1, badges)
@@ -447,6 +449,8 @@ class SettingsProfileRenderTest {
                 )
             }
         }
+        rule.onNodeWithText("LED").assertDoesNotExist()
+        rule.onNodeWithText("Lights, velocity and coaching").performClick()
         repeat(7) { rule.onNodeWithText("LED").performClick() }
         rule.runOnIdle { assertEquals(1, unlocks) }
     }
@@ -454,8 +458,10 @@ class SettingsProfileRenderTest {
     @Test
     fun backupRestoreAndDeleteAllStillOpenTheirDialogs() {
         rule.setScreen(ThemeMode.DARK) { Settings() }
+        rule.onNodeWithText("Delete All Workouts").assertDoesNotExist()
+        rule.onNodeWithText("Clean up or delete data").performScrollTo().performClick()
         listOf("Backup All Data", "Restore from Backup", "Delete All Workouts").forEach { action ->
-            rule.onNodeWithText(action).performClick()
+            rule.onNodeWithText(action).performScrollTo().performClick()
             rule.onNode(isDialog()).assertExists()
             rule.onNodeWithText("Cancel").performClick()
             rule.onNode(isDialog()).assertDoesNotExist()

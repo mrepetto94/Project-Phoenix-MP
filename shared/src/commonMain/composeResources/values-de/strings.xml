@@ -11,7 +11,8 @@
      Brand/mode terms like "Phoenix", "Just Lift", "Old School", "Pump", "TUT", "Echo", "AMRAP", "1RM" stay consistent.
 -->
 <resources>
-    <string name="p1_reported_load">An der P1 Max • %1$d kg pro Seil • %2$s</string>
+    <string name="p1_back_to_setup">Zurück zur Satzeinstellung</string>
+    <string name="p1_reported_load">An der P1 Max • %1$d kg pro Kabel • %2$s</string>
     <string name="p1_awaiting_machine">Warten auf die P1 Max…</string>
     <string name="p1_matches_machine">Wie an der P1 Max</string>
     <string name="p1_load_draft">Noch nicht übernommen</string>
@@ -141,6 +142,14 @@
     <string name="settings_language">Sprache</string>
     <string name="settings_language_help">Hilf, Übersetzungen zu verbessern</string>
     <string name="p1_whole_routine">Beginnt mit dem ersten Satz der Routine. Änderungen auf diesem Bildschirm gelten nicht.</string>
+    <string name="profile_machine_extras">Licht, Geschwindigkeit und Coaching</string>
+    <string name="profile_exercise_and_badges">Übungsverlauf und Erfolge</string>
+    <string name="profile_training_settings">Zeiten, Töne und Tipps</string>
+    <string name="settings_accessories">Herzfrequenz und Garmin</string>
+    <string name="settings_storage_tools">Daten bereinigen oder löschen</string>
+    <string name="settings_about_project">Über das Projekt</string>
+    <string name="progress_tools">Import oder Krafttest</string>
+    <string name="progress_more_charts">Weitere Diagramme</string>
     <string name="p1_choose_trainer">Trainingsgerät auswählen</string>
     <string name="p1_other_trainer">Anderes Gerät</string>
     <string name="p1_free">Freies Training</string>
@@ -495,11 +504,11 @@ Er enthält keine Authentifizierungs-/Sitzungstokens, Supabase-Konfiguration ode
     <!-- ==================== Ghost Racing ==================== -->
 
     <!-- ==================== Issue 1: AnalyticsScreen ==================== -->
-    <string name="analytics_progress">Fortschritt</string>
+    <string name="analytics_progress">Rekorde</string>
     <string name="analytics_personal_records">Persönliche Rekorde</string>
     <string name="analytics_no_prs_title">Noch keine PRs</string>
     <string name="analytics_no_prs_message">Schließe Trainings ab, um persönliche Rekorde aufzustellen!</string>
-    <string name="analytics_dashboard">Dashboard</string>
+    <string name="analytics_dashboard">Trends</string>
     <string name="analytics_history">Verlauf</string>
 
     <!-- ==================== Issue 2: SmartInsightsTab ==================== -->
@@ -648,7 +657,7 @@ Er enthält keine Authentifizierungs-/Sitzungstokens, Supabase-Konfiguration ode
     <string name="cd_rest_day">Ruhetag</string>
 
     <!-- Stats / Analytics -->
-    <string name="cd_analytics">Analyse</string>
+    <string name="cd_analytics">Fortschritt</string>
     <string name="cd_achievements">Erfolge</string>
     <string name="cd_earned">Freigeschaltet</string>
     <string name="cd_streak">Serie</string>
@@ -664,7 +673,7 @@ Er enthält keine Authentifizierungs-/Sitzungstokens, Supabase-Konfiguration ode
     <string name="cd_confetti">Feier-Konfetti</string>
     <string name="cd_phoenix_logo">Phoenix-Logo</string>
     <string name="cd_delete_workout">Training löschen</string>
-    <string name="cd_home">Startseite</string>
+    <string name="cd_home">Training</string>
     <string name="single_exercise_unavailable">Übung ist nicht mehr verfügbar</string>
 
     <!-- ==================== Voice Emergency Stop (Issue #141) ==================== -->
@@ -1321,8 +1330,8 @@ WIR GEWÄHRLEISTEN NICHT, DASS DIE FUNKTIONEN DER ANWENDUNG DEINEN ANFORDERUNGEN
     <string name="insights_workload_intensity_so_what">Wenn das Maximalgewicht bei sinkendem Volumen steigt, plane eine leichtere Erholungseinheit ein.</string>
     <string name="insights_volume_history_so_what">Steigere das Volumen schrittweise (5–10 % pro Woche), um Überlastung zu vermeiden.</string>
     <string name="insights_mode_dist_so_what">Nutze die Modusverteilung, um Abwechslung zwischen Echo, Old School und Spezialmodi sicherzustellen.</string>
-    <string name="insights_no_insights_title">Noch keine Einblicke</string>
-    <string name="insights_no_insights_message">Schließe Trainings ab, um Einblicke freizuschalten</string>
+    <string name="insights_no_insights_title">Dein erstes Training</string>
+    <string name="insights_no_insights_message">Speichere ein Training, um hier Sätze, Wiederholungen und Gewichte zu sehen.</string>
     <string name="smart_insights_readiness_title">Trainingsbereitschaft</string>
     <string name="smart_insights_readiness_time">Akut 7 T. vs. Chronisch 28 T.</string>
     <string name="smart_insights_readiness_so_what">Passe die Intensität an oder priorisiere Erholung, wenn die Bereitschaft sinkt.</string>
@@ -2405,12 +2414,9 @@ Erstelle zuerst eine Routine, um Trainingstage hinzuzufügen.</string>
     <string name="power_loss_rom_untrusted">Nicht verfügbar, keine Referenz</string>
     <string name="power_loss_rom_percent_of_reference">%1$d % der Referenz</string>
     <string name="power_loss_trigger_only_row">Arbeitsversuch %1$d • Auslöser-Beobachtung, keine abgeschlossene Wiederholung erfasst</string>
-    <string name="tab_stats">Analyse</string>
-    <string name="tab_insights">Tipps</string>
-    <string name="tab_home">Start</string>
-    <string name="tab_settings">Optionen</string>
+    <string name="tab_stats">Fortschritt</string>
+    <string name="tab_home">Training</string>
     <string name="home_dial_today">Heute</string>
-    <string name="home_dial_week">Trainingstage diese Woche: %1$d.</string>
     <string name="home_free_hint">Wähle Gewicht und Modus nach dem Verbinden.</string>
     <string name="home_routine_hint">Übungen und Sätze planen.</string>
     <string name="home_change_routine">Training ändern</string>
@@ -2418,4 +2424,7 @@ Erstelle zuerst eine Routine, um Trainingstage hinzuzufügen.</string>
     <string name="home_start_phoenix_cycle">Zyklus auf Phoenix Trainer starten</string>
     <string name="home_p1_saved_plan">Gespeicherte Routine ohne Zyklusanpassungen.</string>
     <string name="home_choose_p1_plan">Oder eine gespeicherte Routine für P1 Max wählen.</string>
+    <string name="home_pick_routine">Routine wählen</string>
+    <string name="home_recent_choice">%1$s auswählen</string>
+    <string name="home_justlift_hint">Für Phoenix Trainer.</string>
 </resources>

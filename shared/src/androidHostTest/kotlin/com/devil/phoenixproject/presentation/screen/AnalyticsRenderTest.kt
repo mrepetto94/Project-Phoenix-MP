@@ -285,6 +285,7 @@ class AnalyticsRenderTest {
     fun dashboardDark() {
         seed()
         render()
+        open("Trends")
         rule.saveScreen("analytics-dashboard-dark.png")
     }
 
@@ -292,6 +293,7 @@ class AnalyticsRenderTest {
     fun dashboardLight() {
         seed()
         render(ThemeMode.LIGHT)
+        open("Trends")
         rule.saveScreen("analytics-dashboard-light.png")
     }
 
@@ -300,13 +302,19 @@ class AnalyticsRenderTest {
     fun dashboardNarrowLargeText() {
         seed()
         render(fontScale = 1.3f)
+        open("Trends")
         rule.saveScreen("analytics-dashboard-narrow.png")
     }
 
     @Test
     fun dashboardEmpty() {
         render()
-        rule.onNodeWithText("No Insights Yet").assertExists()
+        rule.onNodeWithText("Your first workout").assertExists()
+        rule.onNodeWithText("History").assertDoesNotExist()
+        rule.onNodeWithText("Records").assertDoesNotExist()
+        rule.onNodeWithText("Trends").assertDoesNotExist()
+        rule.onNodeWithText("Import Workout History (CSV)").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Export data").assertDoesNotExist()
         rule.onNodeWithText("Monthly Consistency").assertDoesNotExist()
         rule.onNodeWithText("This Week").assertDoesNotExist()
         rule.saveScreen("analytics-dashboard-empty.png")
@@ -316,7 +324,7 @@ class AnalyticsRenderTest {
     fun progress() {
         seed()
         render()
-        open("Progress")
+        open("Records")
         rule.saveScreen("analytics-progress-dark.png")
     }
 
@@ -325,7 +333,7 @@ class AnalyticsRenderTest {
     fun progressGermanNarrowLargeText() {
         seed()
         render(fontScale = 1.3f)
-        open("Fortschritt")
+        open("Rekorde")
         rule.saveScreen("analytics-progress-narrow-de.png")
     }
 
@@ -333,7 +341,7 @@ class AnalyticsRenderTest {
     fun progressDeleteAsksFirstAndRemovesTheRecord() {
         seed()
         render()
-        open("Progress")
+        open("Records")
         rule.onAllNodesWithContentDescription("Delete").onFirst().performClick()
         settle()
         rule.saveDialog("analytics-pr-delete.png")
@@ -349,7 +357,7 @@ class AnalyticsRenderTest {
     fun history() {
         seed()
         render()
-        open("History")
+        rule.onNodeWithText("Bench Press").assertExists()
         rule.saveScreen("analytics-history-dark.png")
         rule.onNodeWithText("Bench Press").performClick()
         settle()
@@ -380,9 +388,11 @@ class AnalyticsRenderTest {
     }
 
     @Test
-    fun historyEmpty() {
+    fun firstWorkoutKeepsImportAndAssessmentAvailableWithoutEmptyTabs() {
         render()
-        open("History")
+        open("Import or assess strength")
+        rule.onNodeWithText("Import Workout History (CSV)").assertExists()
+        rule.onNodeWithText("Strength Assessment").assertExists()
         rule.saveScreen("analytics-history-empty.png")
     }
 

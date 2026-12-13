@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.devil.phoenixproject.data.ble.InnodigymP1Diagnostics
 import com.devil.phoenixproject.data.ble.HrmBleManager
@@ -177,7 +178,12 @@ class ProfileSettingsSeparationUiTest {
         }
         rule.waitForIdle()
 
-        rule.onNodeWithText("Cloud Sync").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Integrations").assertDoesNotExist()
+        rule.onNodeWithText("Cloud Sync").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("Integrations").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Connection Logs").assertDoesNotExist()
+        rule.onNodeWithText("Developer Tools").performScrollTo().performClick()
+        rule.onNodeWithText("Connection Logs").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Appearance").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Language").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Exercise Demos").performScrollTo().assertIsDisplayed()
@@ -218,13 +224,24 @@ class ProfileSettingsSeparationUiTest {
         val verticalScrollable = SemanticsMatcher("vertical scrollable") {
             it.config.contains(SemanticsProperties.VerticalScrollAxisRange)
         }
-        rule.onNode(verticalScrollable).performScrollToNode(hasText("Equipment Rack"))
-        rule.onNodeWithText("Equipment Rack").assertIsDisplayed()
+        fun scrollTo(label: String) {
+            rule.onNode(verticalScrollable).performScrollToNode(hasText(label))
+            rule.onNodeWithText(label).assertIsDisplayed()
+        }
+        scrollTo("Safety")
+        scrollTo("Enable Voice Stop")
+        scrollTo("Equipment Rack")
+        rule.onNodeWithText("LED").assertDoesNotExist()
+        scrollTo("Lights, velocity and coaching")
+        rule.onNodeWithText("Lights, velocity and coaching").performClick()
+        scrollTo("LED")
+        scrollTo("Timing, sounds and suggestions")
+        rule.onNodeWithText("Timing, sounds and suggestions").performClick()
+        scrollTo("Workout beeps")
+        scrollTo("Exercise history and achievements")
+        rule.onNodeWithText("Exercise history and achievements").performClick()
+        scrollTo("Achievements")
         rule.onNodeWithTag(TestTags.ACTION_BADGES).assertIsDisplayed()
-        rule.onNode(verticalScrollable).performScrollToNode(hasText("LED"))
-        rule.onNodeWithText("LED").assertIsDisplayed()
-        rule.onNode(verticalScrollable).performScrollToNode(hasText("Workout beeps"))
-        rule.onNodeWithText("Workout beeps").assertIsDisplayed()
 
         // Global-only app settings must not appear on ProfileScreen
         rule.onNodeWithText("Exercise Demos").assertDoesNotExist()

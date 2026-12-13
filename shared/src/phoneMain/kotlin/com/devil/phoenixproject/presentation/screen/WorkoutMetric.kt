@@ -43,36 +43,20 @@ internal fun WorkoutMetric(
     }
 }
 
-/** A compact dial unrolled beneath the clock. Its five major ticks bound the quarters
- * of the planned break, including seconds already spent finishing the previous set. */
+/** A single proportion of the full rest, including time spent reviewing the set. */
 @Composable
 internal fun RestScale(remaining: Int, total: Int) {
     if (total <= 0) return
     val colors = MaterialTheme.colorScheme
     val fraction = (remaining.toFloat() / total).coerceIn(0f, 1f)
-    Canvas(Modifier.fillMaxWidth().height(Spacing.large)) {
+    Canvas(Modifier.fillMaxWidth().height(Spacing.small)) {
         val stroke = Spacing.extraSmall.toPx()
         val inset = stroke / 2
         val width = (size.width - stroke).coerceAtLeast(0f)
-        val cursor = inset + fraction * width
-        repeat(41) { index ->
-            val x = inset + width * (index / 40f)
-            if (kotlin.math.abs(x - cursor) < stroke * 1.5f) return@repeat
-            val length = if (index % 10 == 0) size.height * .6f else size.height * .26f
-            drawLine(
-                color = if (x < cursor) colors.primary else colors.outlineVariant,
-                start = Offset(x, center.y - length / 2),
-                end = Offset(x, center.y + length / 2),
-                strokeWidth = stroke * .58f,
-                cap = StrokeCap.Round,
-            )
+        val start = Offset(inset, center.y)
+        drawLine(colors.outlineVariant, start, Offset(inset + width, center.y), stroke, StrokeCap.Round)
+        if (fraction > 0f) {
+            drawLine(colors.primary, start, Offset(inset + width * fraction, center.y), stroke, StrokeCap.Round)
         }
-        drawLine(
-            color = colors.primary,
-            start = Offset(cursor, inset),
-            end = Offset(cursor, size.height - inset),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
     }
 }

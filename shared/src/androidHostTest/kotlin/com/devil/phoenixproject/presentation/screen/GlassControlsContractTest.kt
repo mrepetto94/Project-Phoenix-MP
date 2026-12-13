@@ -57,9 +57,9 @@ class GlassControlsContractTest {
                     ConnectionStatusIndicator(ConnectionState.Disconnected, true) { outputs += "pair" }
                     PhoenixBottomNavigationBar(
                         selected.value.route, selected.value == BottomNavItem.HOME, false, "Analisi",
-                        "Analytics", "Home", "Insights", "Profile", "Switch", "Settings", badge,
-                        { outputs += "analytics" }, { outputs += "home" }, { outputs += "insights" },
-                        { outputs += "profile" }, { outputs += "switch" }, { outputs += "settings" },
+                        "Analytics", "Home", "Profile", "Switch", badge,
+                        { outputs += "analytics" }, { outputs += "home" },
+                        { outputs += "profile" }, { outputs += "switch" },
                     )
                 }
             }
@@ -67,22 +67,22 @@ class GlassControlsContractTest {
         rule.runOnIdle {
             assertTrue(outputs.isEmpty())
             assertTrue(dock.dark && dock.reduceMotion)
-            assertEquals(2, dock.selectedIndex)
+            assertEquals(1, dock.selectedIndex)
             assertEquals(badge.toArgb(), dock.badgeArgb)
-            assertEquals(listOf("Analytics", "Insights", "Home", "Profile", "Settings"), dock.spokenLabels)
+            assertEquals(listOf("Analytics", "Home", "Profile"), dock.spokenLabels)
             assertEquals("Switch", dock.profileActionLabel)
             dock.activate(-1)
-            dock.activate(5)
+            dock.activate(3)
             dock.labels.indices.forEach(dock::activate)
             dock.showProfiles()
-            assertEquals(listOf("analytics", "insights", "home", "profile", "settings", "switch"), outputs)
-            assertEquals(2, dock.selectedIndex)
+            assertEquals(listOf("analytics", "home", "profile", "switch"), outputs)
+            assertEquals(1, dock.selectedIndex)
             connection.activate(0)
             assertEquals("pair", outputs.last())
-            selected.value = BottomNavItem.INSIGHTS
+            selected.value = BottomNavItem.ANALYTICS
         }
         rule.runOnIdle {
-            assertEquals(1, dock.selectedIndex)
+            assertEquals(0, dock.selectedIndex)
             solid.value = true
         }
         rule.onNodeWithContentDescription("Profile").assertIsDisplayed().performClick()
