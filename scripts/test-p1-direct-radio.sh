@@ -25,6 +25,7 @@ let status = wire("f50f000902000000000000003c28fa")
 let ack = wire("f50a00d00502008f69fa")
 let poll = wire("f5080009041677fa")
 let start = wire("f50800050499c2fa")
+let startAck = wire("f50a00d00504006f90fa")
 let stop = wire("f508000502eee2fa")
 let idle = wire("f529000904020206060000005000500031003100830085000000000000000000000000000081f00ffa")
 let ten = wire("f5280009040404060600000064006400310031000000000000000000000000000000000000695bfa")
@@ -63,46 +64,97 @@ struct Rig {
         verify(!radio.canTrial(at: time+6), "single sample")
         send(poll, then: data)
     }
-    mutating func trial() {
-        begin()
-        verify(!radio.start(kg: 2, trial: false, at: time+6), "unverified")
-        verify(radio.start(kg: 2, trial: true, at: time+6), "explicit trial")
-        send(poll, then: sample(2))
-        send(start)
-        send(poll, then: sample(2,4))
+    mutating func trial(_ mode: String = "Standard", _ code: UInt8 = 6, _ kg: Int = 2) {
+        let rest = sample(kg, mode:code, firstMode:code)
+        begin(rest)
+        verify(!radio.start(kg: kg, mode:mode, trial: false, at: time+6), "unverified")
+        verify(radio.start(kg: kg, mode:mode, trial: true, at: time+6), "explicit trial")
+        send(poll, then: rest)
+        send(start, then:startAck)
+        verify(!radio.trialRunning && radio.canStop && !radio.running, "Start ACK is not motion")
+        send(poll, then: sample(kg,4,mode:code,firstMode:code))
         verify(radio.trialRunning, "running readback")
     }
-    mutating func arm() {
-        trial()
+    mutating func arm(_ mode: String = "Standard", _ code: UInt8 = 6, _ kg: Int = 2) {
+        trial(mode,code,kg)
         radio.stop(at: time+8, deliberate: true)
         send(stop, then: ack)
         verify(!radio.trialVerified, "ACK alone armed")
-        send(poll, then: sample(2))
-        send(poll, then: sample(2))
+        let rest = sample(kg, mode:code, firstMode:code)
+        send(poll, then: rest)
+        verify(!radio.trialVerified, "a single rest sample armed")
+        send(poll, then: rest)
         verify(radio.trialVerified && radio.completed == nil, "trial verification")
     }
 }
 func configAck(_ mode: UInt8, _ result: UInt8 = 0) -> Data {
     P1Wire.frame([0xd0,5,mode,result])
 }
-let eccentric = sample(10, mode: 8, firstMode: 8)
-let chain = sample(15, mode: 10, firstMode: 10)
-let speed = sample(20, mode: 13, firstMode: 13)
+// Recalculate the CRC after changing each advertised capability. An intact
+// packet for a different range must not pass the P1 Max handshake.
+for index in 11...15 {
+    var payload = Array(info.dropFirst(3).dropLast(3))
+    payload[index-3] ^= 1
+    var x = Rig()
+    x.send(P1Wire.info, then:P1Wire.frame(payload))
+    verify(x.radio.failed && !x.radio.connected, "equipment range mismatch")
+}
+// Independent synthetic vectors: a payload byte and both CRC bytes need
+// escaping at 25 kg; the high byte changes at 26 and again at 52.
+for (kg,hex) in [(24,"f50b00050600f000609efa"), (25,"f50d00050600f00af009f00efa"),
+                 (26,"f50a00050601040e9efa"), (50,"f50b00050601f0046a8afa"),
+                 (51,"f50c00050601f00ef003eafa"), (52,"f50a000506020810a2fa")] {
+    var x = Rig()
+    x.begin()
+    verify(x.radio.configure(kg:kg,at:x.time+8), "multi-byte weight")
+    x.send(poll, then:sample(2))
+    x.send(wire(hex), then:configAck(6))
+    x.send(poll, then:sample(kg))
+    x.send(poll, then:sample(kg))
+    verify(x.radio.kg == kg && !x.radio.busy && !x.radio.canStart(at:x.time+8), "multi-byte readback")
+}
+// Actual idle replies from the VT Fit trace (10 December, packets 349, 357, 420).
+let eccentric = wire("f5280009040202080800000064006400310031000000000000000000000000000000000000e085fa")
+let chain = wire("f52900090402020a0a00000096009600310031000000000000000000000000000000000000f00aadfa")
+let speed = wire("f52c00090402020d0d000000c800c800310031000000000000000000000000f00ff0080000f00ff00fe46cfa")
 let modes: [(String,Int,UInt8,Data,Data)] = [
     ("Standard",2,6,wire("f50a0005060014364bfa"),sample(2)),
     ("Eccentric",10,8,wire("f50a000508006405b4fa"),eccentric),
     ("Chain",15,10,wire("f50a00050a00969965fa"),chain),
     ("Speed",20,13,wire("f50a00050d00c8be12fa"),speed)
 ]
-verify(P1Wire.modes == modes.map { $0.0 } && P1Wire.presetKG(forMode: "auto") == nil, "mode list")
+verify(P1Wire.modes == modes.map { $0.0 } && P1Wire.presetKG(forMode: "auto") == nil &&
+       P1Wire.range(forMode:"auto") == nil, "mode list")
+let minima = ["Standard":2, "Eccentric":6, "Chain":10, "Speed":10]
 for (mode,kg,code,expected,reply) in modes {
+    let minimum = minima[mode]!
+    let range = minimum...75
+    verify(P1Wire.range(forMode:mode) == range, "unexpected per-cable range")
     verify(P1Wire.presetKG(forMode: mode) == kg, "preset mismatch")
     var x = Rig()
     let origin = mode == "Standard" ? speed : sample(10)
     x.begin(origin)
     for value in -1...76 {
-        let allowed = value == kg
-        verify(x.radio.canConfigure(kg:value, mode:mode, at:x.time+6) == allowed, "invalid preset")
+        let allowed = range.contains(value)
+        verify(x.radio.canConfigure(kg:value, mode:mode, at:x.time+6) == allowed, "range")
+        var probe = x
+        verify(probe.radio.configure(kg:value, mode:mode, at:probe.time+6) == allowed, "write range")
+        if !allowed { continue }
+        probe.send(poll, then:origin)
+        let raw = value * 10
+        probe.send(P1Wire.frame([5,code,UInt8(raw >> 8),UInt8(raw & 255)]), then:configAck(code))
+        let readback = sample(value,mode:code,firstMode:code)
+        probe.send(poll, then:readback)
+        verify(probe.radio.busy && !probe.radio.canTrial(at:probe.time+8), "early readback")
+        probe.send(poll, then:readback)
+        verify(!probe.radio.busy && probe.radio.kg == value && probe.radio.mode == mode, "wrong pair")
+        verify(!probe.radio.canStart(at:probe.time+8) && !probe.radio.ownsResistance, "load armed start")
+        verify(probe.radio.canTrial(at:probe.time+8) == (value == minimum), "wrong trial limit")
+        verify(!probe.radio.start(kg:value,mode:mode,trial:false,at:probe.time+8), "unverified full set")
+        if value != minimum {
+            verify(!probe.radio.start(kg:value,mode:mode,trial:true,at:probe.time+8), "overweight trial")
+        }
+        probe.send(poll, then:readback)
     }
     verify(!x.radio.configure(kg:kg, mode:"Unknown", at:x.time+7), "unknown mode")
     verify(x.radio.configure(kg:kg, mode:mode, at:x.time+8), "mode request")
@@ -117,9 +169,172 @@ for (mode,kg,code,expected,reply) in modes {
     verify(!x.radio.busy && x.radio.mode == mode && x.radio.kg == kg, "mode confirmation")
     verify(!x.radio.configure(kg:kg, mode:mode, at:x.time+8), "unchanged mode written")
     verify(!x.radio.trialVerified && !x.radio.canStart(at:x.time+8), "mode granted start")
-    verify(x.radio.canTrial(at:x.time+8) == (mode == "Standard"), "mode trial restrictions")
-    verify(!x.radio.start(kg:kg, trial:false, at:x.time+8), "unverified start")
+    verify(x.radio.canTrial(at:x.time+8) == (kg == minimum), "mode trial restrictions")
+    verify(!x.radio.start(kg:kg, mode:mode, trial:false, at:x.time+8), "unverified start")
     x.send(poll, then:reply)
+}
+
+// Simulated boundary cases. Only a deliberate Stop during a confirmed
+// minimum-load trial grants a full set, scoped to one mode on this link.
+let bounds: [(String, UInt8, String, String)] = [
+    ("Standard",6,"f50a0005060014364bfa","f50a00050602eeaeaafa"),
+    ("Eccentric",8,"f50a000508003c6dc7fa","f50a00050802eedee2fa"),
+    ("Chain",10,"f50a00050a006415acfa","f50b00050a02eecef00afa"),
+    ("Speed",13,"f50a00050d00642d88fa","f50b00050d02eef006defa")
+]
+for (mode,code,minFrame,maxFrame) in bounds {
+    let kg = minima[mode]!
+    let low = sample(kg,mode:code,firstMode:code)
+    let high = sample(75,mode:code,firstMode:code)
+    let otherMode = mode == "Standard" ? "Eccentric" : "Standard"
+    let otherCode: UInt8 = mode == "Standard" ? 8 : 6
+    for invalid in [kg-1,76] {
+        var x = Rig()
+        x.begin(sample(invalid,mode:code,firstMode:code))
+        verify(!x.radio.canConfigure(at:x.time+8) && !x.radio.canTrial(at:x.time+8),
+               "invalid source pair granted control")
+    }
+    do {
+        var x = Rig()
+        x.begin(high)
+        verify(!x.radio.start(kg:75,mode:mode,trial:true,at:x.time+8), "trial above minimum")
+        verify(x.radio.configure(kg:kg,mode:mode,at:x.time+8), "reduce to trial weight")
+        x.send(poll, then:high)
+        x.send(wire(minFrame), then:configAck(code))
+        x.send(poll, then:low)
+        verify(!x.radio.canTrial(at:x.time+8), "single sample authorized trial")
+        x.send(poll, then:low)
+        verify(x.radio.canTrial(at:x.time+8) && !x.radio.canStart(at:x.time+8), "reduction armed set")
+        x.send(poll, then:low)
+    }
+    do {
+        var x = Rig()
+        x.trial(mode,code,kg)
+        for _ in 0..<32 { x.send(poll,then:sample(kg,4,mode:code,firstMode:code)) }
+        x.send(stop, then:ack)
+        x.send(poll, then:low)
+        x.send(poll, then:low)
+        verify(!x.radio.trialVerified && !x.radio.canStart(at:x.time+8), "timed trial armed set")
+    }
+    var ready = Rig()
+    ready.arm(mode,code,kg)
+    verify(ready.radio.configure(kg:75,mode:mode,at:ready.time+8), "maximum configuration")
+    ready.send(poll,then:low)
+    ready.send(wire(maxFrame),then:configAck(code))
+    ready.send(poll,then:high)
+    verify(!ready.radio.canStart(at:ready.time+8), "single readback authorized maximum")
+    ready.send(poll,then:high)
+    verify(ready.radio.canStart(at:ready.time+8), "proof lost on load-only edit")
+    verify(!ready.radio.start(kg:75,mode:otherMode,trial:false,at:ready.time+8), "wrong mode at tap")
+    verify(!ready.radio.start(kg:74,mode:mode,trial:false,at:ready.time+8), "wrong load at tap")
+    verify(!ready.radio.start(kg:75,mode:mode,trial:false,at:ready.time+1400), "stale tap")
+    let changed = sample(75,mode:otherCode,firstMode:otherCode)
+    do {
+        var x = ready
+        verify(x.radio.start(kg:75,mode:mode,trial:false,at:x.time+8), "queue start")
+        x.send(poll,then:changed)
+        x.send(poll,then:high)
+        x.send(poll,then:high)
+        verify(!x.radio.ownsResistance && !x.radio.trialVerified, "mode change replayed start")
+    }
+    do {
+        var x = ready
+        verify(x.radio.configure(kg:75,mode:otherMode,at:x.time+8), "equal kg mode switch")
+        x.send(poll,then:high)
+        x.send(P1Wire.frame([5,otherCode,2,238]),then:configAck(otherCode))
+        x.send(poll,then:changed)
+        x.send(poll,then:changed)
+        verify(!x.radio.trialVerified && !x.radio.canStart(at:x.time+8), "mode retained prior proof")
+    }
+    verify(ready.radio.start(kg:75,mode:mode,trial:false,at:ready.time+8), "verified maximum")
+    ready.send(poll,then:high)
+    ready.send(start, then:startAck)
+    verify(!ready.radio.running && ready.radio.canStop, "ACK alone indicated active load")
+    for duringRelease in [false,true] {
+        var x = ready
+        if duringRelease {
+            x.send(poll,then:sample(75,4,mode:code,firstMode:code))
+            x.radio.stop(at:x.time+8,deliberate:true)
+        } else {
+            x.send(poll,then:sample(75,4,mode:otherCode,firstMode:otherCode))
+        }
+        x.send(stop,then:ack)
+        x.send(poll,then:high)
+        x.send(poll,then:duringRelease ? changed : high)
+        verify(x.radio.failed && x.radio.uncertain && x.radio.completed == nil,
+               "wrong mode during activation or release")
+    }
+    ready.send(poll,then:sample(75,4,3,3,mode:code,firstMode:code))
+    verify(ready.radio.running && ready.radio.canStop, "bilateral motion not confirmed")
+    ready.radio.stop(at:ready.time+8,deliberate:true)
+    ready.send(stop, then:ack)
+    for _ in 0..<23 { ready.send(poll,then:sample(75,2,3,3,mode:code,firstMode:code)) }
+    let set = ready.radio.completed
+    verify(set?.mode == mode && set?.kg == 75 && set?.reps == 3, "invalid maximum set record")
+}
+
+// A Start already sent always needs release, including on timeout, a
+// negative reply, or an early user Stop. None of these grants proof.
+for (mode,code,_,_) in bounds {
+    let kg = minima[mode]!
+    let low = sample(kg,mode:code,firstMode:code)
+    var pending = Rig()
+    pending.begin(low)
+    verify(pending.radio.start(kg:kg,mode:mode,trial:true,at:pending.time+8), "trial request")
+    pending.send(poll,then:low)
+    pending.send(start)
+    do {
+        var x = pending
+        x.radio.receive(configAck(code), at:x.time+8)
+        x.radio.receive(sample(kg,4,mode:code,firstMode:code),at:x.time+9)
+        verify(x.radio.next(at:x.time+300,writable:true) == nil && !x.radio.trialRunning &&
+               x.radio.canStop, "poll or motion accepted without Start ACK")
+        x.send(stop,then:ack,delta:901)
+        x.send(poll,then:low)
+        x.send(poll,then:low)
+        verify(x.radio.failed && x.radio.uncertain && !x.radio.trialVerified, "lost Start ACK")
+    }
+    do {
+        var x = pending
+        x.radio.receive(P1Wire.frame([0xd0,5,4,1]), at:x.time+8)
+        x.send(stop,then:ack)
+        x.send(poll,then:low)
+        x.send(poll,then:low)
+        verify(x.radio.failed && x.radio.uncertain && !x.radio.trialVerified, "negative Start ACK")
+    }
+    do {
+        var x = pending
+        x.radio.stop(at:x.time+8,deliberate:true)
+        x.send(stop, then:startAck)
+        verify(x.radio.canStop && !x.radio.running, "late Start ACK reopened a stopped trial")
+        x.radio.receive(ack,at:x.time+12)
+        x.send(poll,then:low)
+        x.send(poll,then:low)
+        verify(!x.radio.failed && !x.radio.ownsResistance && !x.radio.trialVerified,
+               "preempted Start granted proof")
+    }
+}
+
+// Replay the recorded VT Fit Speed 20 start, motion, Stop, and post-Stop
+// telemetry (packets 420–436). The preceding trial is simulated.
+do {
+    var x = Rig()
+    x.arm("Speed",13,10)
+    verify(x.radio.configure(kg:20,mode:"Speed",at:x.time+8), "Speed replay load")
+    x.send(poll,then:sample(10,mode:13,firstMode:13))
+    x.send(modes[3].3,then:configAck(13))
+    x.send(poll,then:speed)
+    x.send(poll,then:speed)
+    verify(x.radio.start(kg:20,mode:"Speed",trial:false,at:x.time+8), "Speed replay start")
+    x.send(poll,then:speed)
+    x.send(start,then:startAck)
+    x.send(poll,then:wire("f52a00090404040d0d000000c800c800310031000000000000000000000000000000000000f009f000fa"))
+    verify(x.radio.running && x.radio.canStop, "Speed ramp is active despite 49/49")
+    x.radio.stop(at:x.time+8,deliberate:true)
+    x.send(stop,then:ack)
+    x.send(poll,then:wire("f52800090402020d0d000000c800c800310031000000000000000000000000000000000000aed6fa"))
+    x.send(poll,then:wire("f52800090402020d0d000000c800c80031003100000000000000000000000000070000000137bffa"))
+    verify(x.radio.idle && !x.radio.failed && !x.radio.canStop, "Speed release not observed")
 }
 do {
     var x = Rig()
@@ -179,7 +394,7 @@ do {
 do {
     var x = Rig()
     x.begin(chain)
-    verify(!x.radio.configure(kg:8,mode:"Standard",at:x.time+6), "unsupported return to Standard")
+    verify(x.radio.canConfigure(kg:8,mode:"Standard",at:x.time+6), "return to Standard")
     verify(!x.radio.configure(kg:10,mode:"Eccentric",at:x.time+1400), "stale mode change")
 }
 for bad in [sample(10,mode:8),sample(10,other:9,mode:8,firstMode:8),sample(10,4),chain] {
@@ -203,7 +418,7 @@ do {
 do {
     var x = Rig()
     x.begin(idle)
-    verify(!x.radio.configure(kg: 6, at: x.time+8), "unverified load")
+    verify(x.radio.canConfigure(kg: 6, at: x.time+8) && !x.radio.canStart(at:x.time+8), "configure only")
     verify(x.radio.configure(kg: 2, at: x.time+8), "deliberate reduction")
     x.send(poll, then: sample(8,other:7))
     x.send(poll, then: sample(8))
@@ -225,7 +440,7 @@ do {
     x.radio.stop(at: x.time+26, deliberate: true)
     x.radio.receive(sample(2), at: x.time+28)
     x.send(stop, then: sample(2))
-    x.radio.receive(wire("f50a00d00504006f90fa"), at: x.time+12)
+    x.radio.receive(startAck, at: x.time+12)
     verify(x.radio.next(at: x.time+910, writable:true) == nil && x.radio.failed && x.radio.uncertain, "late idle or non-Stop ACK accepted")
 }
 do {
@@ -240,7 +455,7 @@ do {
 do {
     var x = Rig()
     x.arm()
-    verify(!x.radio.configure(kg: 11, at: x.time+6), "unsupported load")
+    verify(!x.radio.configure(kg: 76, at: x.time+6), "unsupported load")
     verify(!x.radio.configure(kg: 1, at: x.time+6), "below minimum")
     verify(x.radio.configure(kg: 8, at: x.time+6), "load request")
     x.send(poll, then: sample(2))
@@ -250,7 +465,7 @@ do {
     verify(!x.radio.start(kg: 7, trial:false, at:x.time+7), "start wrong load")
     verify(x.radio.start(kg: 8, trial:false, at:x.time+8), "set request")
     x.send(poll, then: sample(8))
-    x.send(start)
+    x.send(start, then:startAck)
     x.send(poll, then: sample(8,4,10,9))
     verify(x.radio.reps == nil, "asymmetry")
     verify(x.radio.reviewOnDisconnect == nil, "still running")
@@ -271,7 +486,7 @@ do {
 do {
     var x = Rig()
     x.begin(sample(28))
-    verify(!x.radio.canConfigure(at:x.time+9), "28 kg manual only")
+    verify(x.radio.canConfigure(at:x.time+9) && !x.radio.canStart(at:x.time+9), "28 kg unverified")
     x.send(poll, then: sample(28,4,8,8))
     verify(x.radio.reps == 8 && !x.radio.canStop, "manual observation")
     for _ in 0..<23 { x.send(poll, then:sample(28,2,8,8)) }
@@ -336,7 +551,7 @@ do {
     x.arm()
     verify(x.radio.start(kg:2, trial:false, at:x.time+8), "full set")
     x.send(poll, then:sample(2))
-    x.send(start)
+    x.send(start, then:startAck)
     x.send(poll, then:sample(2,4,1,1))
     x.send(poll, then:sample(2,4,2,2,other:4))
     x.send(stop, then:ack)
@@ -349,7 +564,7 @@ do {
     x.arm()
     verify(x.radio.start(kg:2, trial:false, at:x.time+8), "full set timeout")
     x.send(poll, then:sample(2))
-    x.send(start)
+    x.send(start, then:startAck)
     for _ in 0..<599 { x.send(poll, then:sample(2,4,1,1)) }
     x.send(stop, then:ack)
     x.send(poll, then:sample(2))
@@ -370,7 +585,7 @@ do {
     x.begin()
     verify(x.radio.start(kg:2,trial:true,at:x.time+6), "delayed trial")
     x.send(poll,then:sample(2))
-    x.send(start)
+    x.send(start, then:startAck)
     x.radio.stop(at:x.time+10, deliberate:true)
     x.send(stop,then:ack)
     x.send(poll,then:sample(2))
@@ -407,7 +622,7 @@ do {
     x.arm()
     verify(x.radio.start(kg:2,trial:false,at:x.time+6), "interruption control")
     x.send(poll,then:sample(2))
-    x.send(start)
+    x.send(start, then:startAck)
     x.send(poll,then:sample(2,4,1,1))
     // A timer suspended across a long sleep must write only a Stop when it wakes.
     x.send(stop,then:ack,delta:200000)
@@ -420,7 +635,7 @@ do {
     x.arm()
     verify(x.radio.start(kg:2,trial:false,at:x.time+6), "ramp")
     x.send(poll,then:sample(2))
-    x.send(start)
+    x.send(start, then:startAck)
     x.send(poll,then:sample(2,3))
     verify(!x.radio.running && x.radio.canStop, "transitional phase is not running")
     x.send(poll,then:sample(2,4,1,1))

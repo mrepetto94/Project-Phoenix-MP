@@ -25,71 +25,89 @@ private final class Session: ObservableObject {
     private var previousKG: Int?
     private var previousTrial = false
 
-    // Crown edits are proposals. The snapshot and the chosen pair must
-    // still match at the explicit tap, including equal-load mode changes.
+    // The dial edits a local proposal. Connecting, scrolling and the end
+    // of a Stop check must never write settings or start resistance.
     @Published private(set) var editingMode = false
     @Published private(set) var modeSelection: Double?
     private var previousMode: String?
+    private struct Proposal {
+        let mode: String
+        let kg: Int
+    }
+    private var connectingDraft: Proposal?
+    private var afterTrial: Proposal?
+    private var applied: Proposal?
+    private var configuring: Proposal?
     var selectedMode: String? {
-        guard let index = modeSelection.map({ Int($0.rounded()) }),
-              P1Wire.modes.indices.contains(index) else { return radio.mode }
-        return P1Wire.modes[index]
+        if let index = modeSelection.map({ Int($0.rounded()) }), P1Wire.modes.indices.contains(index) {
+            return P1Wire.modes[index]
+        }
+        return radio.mode ?? (radio.connected ? nil : "Standard")
     }
-    var changedMode: Bool { selectedMode != radio.mode }
     var selectedKG: Int? {
-        if changedMode { return selectedMode.flatMap { P1Wire.presetKG(forMode: $0) } }
-        return choice.map { Int($0.rounded()) } ?? radio.kg
+        guard let mode = selectedMode, let bounds = P1Wire.range(forMode: mode) else { return nil }
+        if let choice { return Int(choice.rounded()) }
+        if let afterTrial, afterTrial.mode == mode {
+            return radio.trialVerified ? afterTrial.kg : bounds.lowerBound
+        }
+        if let applied, applied.mode == mode, applied.kg == radio.kg { return applied.kg }
+        if let kg = diary.next?.kg { return kg }
+        if mode == radio.mode, let kg = radio.kg { return kg }
+        return P1Wire.presetKG(forMode: mode)
     }
+    var changedMode: Bool { selectedMode != (radio.mode ?? "Standard") }
     private func cancelEdit() {
         choice = nil
         editingMode = false
         modeSelection = nil
         pressing = false
     }
-    var standardTarget: Bool {
-        diary.next?.kg.map { (2...10).contains($0) } ?? true
+    private func clearProposals() {
+        connectingDraft = nil
+        afterTrial = nil
+        applied = nil
+        configuring = nil
+        cancelEdit()
     }
-    // A matching preset is an idle edit only. It never makes a high-load
-    // prescription eligible for Standard configuration or remote activation.
-    var modeTarget: Bool {
-        guard let kg = diary.next?.kg, !standardTarget else { return true }
-        return P1Wire.modes.contains { $0 != "Standard" && P1Wire.presetKG(forMode: $0) == kg }
+    private func validPage(_ stamp: Int) -> Bool {
+        stamp == epoch && active && !radio.running && !radio.canStop && !radio.settling &&
+            !radio.busy && !radio.connecting && !saveFailed && !diary.storageUnavailable &&
+            (diary.restEnd.map { $0 <= Date() } ?? true) && radio.completed == nil &&
+            !radio.uncertain && diary.next?.bodyweight != true && !diary.finished && manual == nil
+    }
+    var canEdit: Bool {
+        validPage(epoch) && (!radio.connected || (radio.idle && radio.canConfigure))
     }
     func toggleMode() {
-        guard validContext(epoch), modeTarget, !pressing, radio.canConfigure,
-              let current = radio.mode, P1Wire.modes.contains(current) else { return }
+        guard canEdit, !pressing else { return }
         epoch &+= 1
-        if editingMode {
-            cancelEdit()
-        } else {
-            choice = nil
-            editingMode = true
-        }
+        editingMode.toggle()
     }
     func rotate(_ newValue: Double, modeField: Bool, version: Int) {
-        guard validContext(version), !pressing, radio.canConfigure,
-              modeTarget, editingMode == modeField, newValue.isFinite else { return }
+        guard version == epoch, canEdit, !pressing, editingMode == modeField,
+              newValue.isFinite else { return }
         if modeField {
             guard (0...Double(P1Wire.modes.count - 1)).contains(newValue) else { return }
-            modeSelection = newValue
+            let name = P1Wire.modes[Int(newValue.rounded())]
+            guard name != selectedMode else { return }
+            // Never silently transfer a high load to a different mode.
+            modeSelection = newValue.rounded()
+            choice = nil
+            afterTrial = nil
         } else {
-            guard radio.trialVerified, radio.mode == "Standard", diary.next?.kg == nil,
-                  (2...75).contains(newValue) else { return }
-            choice = newValue
+            guard let mode = selectedMode, let range = P1Wire.range(forMode: mode),
+                  Double(range.lowerBound) <= newValue, newValue <= Double(range.upperBound) else { return }
+            choice = newValue.rounded()
         }
     }
-    func mayChangeMode(_ key: String, kg: Int, version: Int) -> Bool {
-        guard validContext(version), editingMode, changedMode, !pressing,
-              selectedMode == key, P1Wire.presetKG(forMode: key) == kg,
-              radio.canConfigure(kg: kg, mode: key) else { return false }
-        // Changing back to Standard prepares the low-load Stop check.
-        return key == "Standard" ? standardTarget : (diary.next?.kg == nil || diary.next?.kg == kg)
-    }
-    func changeMode(_ key: String, kg: Int, version: Int) {
-        guard mayChangeMode(key, kg: kg, version: version) else { return }
+    func connect(version: Int) {
+        guard version == epoch, canEdit, !radio.connected, !pressing, !editingMode else { return }
+        if (choice != nil || modeSelection != nil), let mode = selectedMode, let kg = selectedKG {
+            connectingDraft = Proposal(mode: mode, kg: kg)
+        }
         epoch &+= 1
         cancelEdit()
-        _ = radio.configure(kg: kg, mode: key)
+        radio.connect()
     }
 
     init() {
@@ -109,7 +127,7 @@ private final class Session: ObservableObject {
     func phase(_ phase: ScenePhase) {
         epoch &+= 1
         active = phase == .active
-        cancelEdit()
+        clearProposals()
         guard active else {
             if phase == .background { radio.disconnect() } else { radio.suspendIntents() }
             return
@@ -127,8 +145,29 @@ private final class Session: ObservableObject {
 
     private func radioChanged() {
         epoch &+= 1
-        if previousKG != radio.kg || previousMode != radio.mode || !radio.canConfigure {
-            cancelEdit()
+        let changed = previousKG != radio.kg || previousMode != radio.mode
+        if changed || !radio.canConfigure { cancelEdit() }
+        if (!radio.connected && !radio.connecting) || radio.uncertain || radio.completed != nil {
+            clearProposals()
+        } else if radio.canConfigure {
+            if let draft = connectingDraft {
+                connectingDraft = nil
+                modeSelection = P1Wire.modes.firstIndex(of: draft.mode).map(Double.init)
+                choice = Double(draft.kg)
+            }
+            if let expected = configuring {
+                configuring = nil
+                if expected.mode == radio.mode && expected.kg == radio.kg {
+                    applied = expected
+                } else {
+                    applied = nil
+                    afterTrial = nil
+                }
+            } else if applied?.mode != radio.mode || applied?.kg != radio.kg {
+                applied = nil
+            }
+            if let draft = afterTrial, draft.mode != radio.mode ||
+                radio.kg != P1Wire.range(forMode: draft.mode)?.lowerBound { afterTrial = nil }
         }
         previousMode = radio.mode
         previousKG = radio.kg
@@ -137,28 +176,45 @@ private final class Session: ObservableObject {
         objectWillChange.send()
     }
 
-    private func validContext(_ version: Int) -> Bool {
-        version == epoch && active && radio.idle && !radio.running && !radio.canStop && !radio.settling && !saveFailed && !diary.storageUnavailable &&
-            (diary.restEnd.map { $0 <= Date() } ?? true) && radio.completed == nil &&
-            !radio.uncertain && diary.next?.bodyweight != true && !diary.finished && manual == nil
+    // A trial only ever operates at the documented minimum for this
+    // mode. Keep the intended working kg as a suggestion, never a queue.
+    func prepare(_ mode: String, target: Int, version: Int) {
+        guard validPage(version), radio.idle, radio.canConfigure, !pressing, !editingMode,
+              mode == selectedMode, target == selectedKG,
+              let range = P1Wire.range(forMode: mode), range.contains(target),
+              changedMode || !radio.trialVerified else { return }
+        let minimum = range.lowerBound
+        let alreadyThere = radio.mode == mode && radio.kg == minimum
+        guard alreadyThere || radio.canConfigure(kg: minimum, mode: mode) else { return }
+        epoch &+= 1
+        cancelEdit()
+        afterTrial = Proposal(mode: mode, kg: target)
+        if alreadyThere { objectWillChange.send(); return }
+        configuring = Proposal(mode: mode, kg: minimum)
+        if !radio.configure(kg: minimum, mode: mode) { clearProposals() }
     }
 
-    func configure(_ kg: Int, version: Int) {
-        guard validContext(version), standardTarget, !editingMode, !pressing, radio.mode == "Standard",
-              radio.canConfigure(kg: kg, mode: "Standard"), (2...10).contains(kg) else { return }
-        if radio.trialVerified {
-            let selected = diary.next?.kg ?? choice.map { Int($0.rounded()) }
-            guard selected == kg else { return }
-        } else if kg != 2 { return }
-        _ = radio.configure(kg: kg)
+    func configure(_ kg: Int, mode: String = "Standard", version: Int) {
+        guard validPage(version), radio.idle, !editingMode, !pressing,
+              selectedMode == mode, radio.mode == mode, selectedKG == kg, kg != radio.kg,
+              radio.trialVerified, P1Wire.range(forMode: mode)?.contains(kg) == true,
+              radio.canConfigure(kg: kg, mode: mode) else { return }
+        epoch &+= 1
+        cancelEdit()
+        afterTrial = nil
+        configuring = Proposal(mode: mode, kg: kg)
+        if !radio.configure(kg: kg, mode: mode) { clearProposals() }
     }
 
-    func start(_ kg: Int, trial: Bool, version: Int) {
-        guard validContext(version), standardTarget, !editingMode, radio.mode == "Standard",
-              (2...10).contains(kg), radio.kg == kg, trial ? radio.canTrial : radio.canStart,
-              choice.map({ Int($0.rounded()) == kg }) ?? true,
-              trial ? kg == 2 : (diary.next?.kg ?? kg) == kg else { return }
-        _ = radio.start(kg: kg, trial: trial)
+    func start(_ kg: Int, mode: String = "Standard", trial: Bool, version: Int) {
+        guard validPage(version), radio.idle, !editingMode, radio.mode == mode,
+              selectedMode == mode, selectedKG == kg, radio.kg == kg,
+              let range = P1Wire.range(forMode: mode), range.contains(kg),
+              trial ? (kg == range.lowerBound && radio.canTrial) : (radio.trialVerified && radio.canStart)
+        else { return }
+        epoch &+= 1
+        if !trial { afterTrial = nil }
+        _ = radio.start(kg: kg, mode: mode, trial: trial)
     }
 
     func record(id: UUID?, at end: Date, reps: Int, kg: Int?, rir: String?, mode: String) {
@@ -170,7 +226,7 @@ private final class Session: ObservableObject {
         }
         if let id { radio.consume(id: id) }
         manual = nil
-        cancelEdit()
+        clearProposals()
         saveFailed = false
         if diary.finished || diary.next?.bodyweight == true { radio.disconnect() }
         WKInterfaceDevice.current().play(.success)
@@ -179,7 +235,7 @@ private final class Session: ObservableObject {
 
     func abandonEdits() {
         epoch &+= 1
-        cancelEdit()
+        clearProposals()
         radio.suspendIntents()
     }
 
@@ -240,9 +296,9 @@ private struct P1Wrist: View {
                        detail: "Serie salvate", action: .button("Opzioni", "ellipsis"), perform: openOptions)
             } else if let end = book.restEnd, end > Date() {
                 rest(end)
-            } else if !radio.connected {
+            } else if book.next?.bodyweight == true {
                 entry
-            } else if radio.idle {
+            } else if !radio.connected || radio.idle {
                 setup
             } else {
                 VStack {
@@ -264,18 +320,11 @@ private struct P1Wrist: View {
     }
 
     private var entry: some View {
-        let manual = book.next?.bodyweight == true
-        let target = book.next?.kg
-        let reps = book.next?.reps
-        let big = manual ? reps.map(String.init) : target.map(String.init)
-        let note = manual ? "Corpo libero" : target == nil ? "Standard" : "kg/cavo previsti"
-        return P1Dial(series: series, title: exercise, value: big ?? "P1",
-                      detail: radio.failed ? "P1 Max non trovata" : note,
-                      action: manual ? .button("Segna serie", "checkmark") :
-                        .button(radio.failed ? "Riprova" : "Connetti P1 Max", "antenna.radiowaves.left.and.right"),
-                      menu: openOptions) {
-            guard session.active, menuAvailable, !options else { return }
-            if manual { session.manual = Date() } else { radio.connect() }
+        P1Dial(series: series, title: exercise, value: book.next?.reps.map(String.init) ?? "–",
+               detail: "Corpo libero", action: .button("Segna serie", "checkmark"),
+               menu: openOptions) {
+            guard session.active, menuAvailable, !options, book.next?.bodyweight == true else { return }
+            session.manual = Date()
         }
     }
 
@@ -286,7 +335,7 @@ private struct P1Wrist: View {
         let title = trial ? "Premi Stop ora" : (radio.running ? exercise : "Conferma P1 Max")
         let kg = radio.kg.map { "\($0) kg/cavo" } ?? "Attendo la P1 Max"
         let fraction = target.flatMap { goal in count.map { Double($0) / Double(goal) } }
-        return P1Dial(series: series, title: title, value: trial ? "2" : count.map(String.init) ?? "–",
+        return P1Dial(series: series, title: title, value: (trial ? radio.kg : count).map(String.init) ?? "–",
                       suffix: trial ? "" : target.map { "/\($0)" } ?? "",
                       detail: trial ? "kg/cavo" : kg, fraction: trial ? nil : fraction,
                       action: radio.canStop ? .stop : .hint("Stop sulla P1 Max")) {
@@ -313,16 +362,14 @@ private struct P1Wrist: View {
     }
 
     private func crownInput(_ stamp: Int) -> P1Dial.Crown? {
-        guard session.active, radio.canConfigure, menuAvailable, !options else { return nil }
+        guard session.canEdit, menuAvailable, !options, let mode = session.selectedMode else { return nil }
         if session.editingMode {
-            let index = P1Wire.modes.firstIndex(of: radio.mode ?? "") ?? 0
-            return .init(value: session.modeSelection ?? Double(index), range: 0...(P1Wire.modes.count - 1),
+            let index = P1Wire.modes.firstIndex(of: mode) ?? 0
+            return .init(value: Double(index), range: 0...(P1Wire.modes.count - 1),
                          forMode: true) { session.rotate($0, modeField: true, version: stamp) }
         }
-        guard radio.trialVerified, radio.mode == "Standard", book.next?.kg == nil, let kg = radio.kg else {
-            return nil
-        }
-        return .init(value: session.choice ?? Double(kg), range: 2...75, forMode: false) {
+        guard let kg = session.selectedKG, let range = P1Wire.range(forMode: mode) else { return nil }
+        return .init(value: Double(kg), range: range, forMode: false) {
             session.rotate($0, modeField: false, version: stamp)
         }
     }
@@ -330,72 +377,57 @@ private struct P1Wrist: View {
     private var setup: some View {
         let stamp = session.epoch
         let mode = session.selectedMode ?? ""
-        let measured = radio.kg
-        let target = book.next?.kg
         let selected = session.selectedKG
-        let changing = session.changedMode
-        let trial = mode == "Standard" && !radio.trialVerified
-        let adjustable = radio.canConfigure && session.modeTarget && session.active
-        let shown = selected.map(String.init) ?? "–"
-        let manual = P1Dial.Action.hint("Avvia sulla P1 Max")
-        let confirm = P1Dial.Action.button("Imposta", "checkmark")
-        let unit = mode == "Speed" || mode == "Chain" ? "kg max/cavo" : "kg/cavo"
+        let range = P1Wire.range(forMode: mode)
+        let confirmed = radio.connected && selected == radio.kg && mode == radio.mode
+        let unit = mode == "Speed" || mode == "Chain" ? "kg max/cavo" :
+            (mode == "Eccentric" ? "kg in discesa/cavo" : "kg/cavo")
         var detail = unit + (book.next.map { " · " + $0.exercise } ?? "")
-        var action: P1Dial.Action = manual
+        var action: P1Dial.Action = .hint("Controlla la P1 Max")
         var send: () -> Void = {}
-        if changing, let kg = selected {
-            detail = unit + " proposti"
-            if session.mayChangeMode(mode, kg: kg, version: stamp) {
-                action = confirm
-                send = { session.changeMode(mode, kg: kg, version: stamp) }
-            } else {
-                detail = "Obiettivo \(target.map(String.init) ?? "–") kg/cavo"
-                action = .button("Annulla", "xmark")
-                send = session.toggleMode
-            }
-        } else if session.editingMode {
-            detail = "Ruota la Crown"
+        if session.editingMode {
+            detail = range.map { "\($0.lowerBound)–\($0.upperBound) kg/cavo" } ?? "Ruota la Crown"
             action = .button("Fine", "checkmark")
             send = session.toggleMode
-        } else if !session.standardTarget, let target {
-            if measured != target { action = .hint("Imposta \(target) kg sulla P1") }
-        } else if !radio.canConfigure {
-            if measured == nil { action = .hint("Verifica sulla P1") }
-            else if measured != target && target != nil { action = .hint("Regola sulla P1 Max") }
-        } else if mode != "Standard" {
-            if let target, target != measured { action = .hint("Regola sulla P1 Max") }
-        } else if trial {
-            if radio.canTrial {
-                detail = "2 kg/cavo · Prova Stop"
-                action = .hold(2)
-                send = { session.start(2, trial: true, version: stamp) }
-            } else if radio.canConfigure(kg: 2, mode: mode) {
-                detail = "kg/cavo · Prova Stop"
-                action = .button("Imposta 2 kg", "checkmark")
-                send = { session.configure(2, version: stamp) }
+        } else if !radio.connected {
+            if radio.failed { detail = "P1 Max non trovata" }
+            action = .button(radio.failed ? "Riprova" : "Connetti P1 Max", "antenna.radiowaves.left.and.right")
+            send = { session.connect(version: stamp) }
+        } else if let kg = selected, let range, session.canEdit {
+            if !range.contains(kg) {
+                detail = "Minimo \(range.lowerBound) kg/cavo"
+                action = .hint("Regola con la Crown")
+            } else if session.changedMode || !radio.trialVerified {
+                if confirmed && radio.canTrial && kg == range.lowerBound {
+                    detail = "kg/cavo · Prova Stop"
+                    action = .hold(kg)
+                    send = { session.start(kg, mode: mode, trial: true, version: stamp) }
+                } else {
+                    detail = unit + " · obiettivo"
+                    action = .button("Prepara a \(range.lowerBound) kg", "checkmark")
+                    send = { session.prepare(mode, target: kg, version: stamp) }
+                }
+            } else if !confirmed {
+                detail = unit + " · proposta"
+                if radio.canConfigure(kg: kg, mode: mode) {
+                    action = .button("Imposta", "checkmark")
+                    send = { session.configure(kg, mode: mode, version: stamp) }
+                }
+            } else if radio.canStart {
+                action = .hold(kg)
+                send = { session.start(kg, mode: mode, trial: false, version: stamp) }
             }
-        } else if let kg = target ?? selected, kg != measured {
-            if target == nil { detail = "kg/cavo proposti" }
-            if radio.canConfigure(kg: kg, mode: mode) {
-                action = .button(target == nil ? "Imposta" : "Imposta \(kg) kg", "checkmark")
-                send = { session.configure(kg, version: stamp) }
-            } else {
-                action = .hint("Imposta sulla P1 Max")
-            }
-        } else if let kg = measured, radio.canStart {
-            action = .hold(kg)
-            send = { session.start(kg, trial: false, version: stamp) }
         }
-        let progress = selected.map { Double($0) / 75.0 }
-        var dial = P1Dial(series: series, title: modeTitle(mode), value: shown,
-                          detail: detail, fraction: progress, action: action, perform: send)
+        var dial = P1Dial(series: series, title: modeTitle(mode), value: selected.map(String.init) ?? "–",
+                          detail: detail, fraction: selected.map { Double($0) / 75.0 },
+                          action: action, perform: send)
         dial.version = stamp
         dial.menu = openOptions
-        if adjustable {
-            dial.mode = { session.toggleMode() }
-            dial.crown = crownInput(stamp)
+        if let input = crownInput(stamp) {
+            dial.mode = session.toggleMode
+            dial.crown = input
+            if session.editingMode { dial.weight = session.toggleMode }
         }
-        if session.editingMode { dial.weight = { session.toggleMode() } }
         dial.pressing = $session.pressing
         return dial
     }
@@ -576,7 +608,6 @@ private struct CrownReading: View {
     let label: String
     let editable: Bool
     var frozen = false
-    @FocusState private var focused: Bool
 
     private var raw: Double {
         choice ?? Double(min(bounds.upperBound, max(bounds.lowerBound, measured ?? bounds.lowerBound)))
@@ -594,27 +625,9 @@ private struct CrownReading: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
-        .focusable(editable)
-        .focused($focused)
-        .digitalCrownRotation(
-            Binding(get: { raw }, set: { if canEdit { choice = $0 } }),
-            from: Double(bounds.lowerBound), through: Double(bounds.upperBound), by: 1,
-            sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
-        )
-        .onTapGesture { if canEdit { focused = true } }
-        .task(id: canEdit) {
-            guard canEdit else { return }
-            // Wait for the focusable node to mount, including after a confirmed change.
-            await Task.yield()
-            if !Task.isCancelled { focused = true }
-        }
         .accessibilityElement(children: .ignore)
+        .p1Crown(.init(value: raw, range: bounds, forMode: false) { choice = $0 }, frozen: !canEdit)
         .accessibilityLabel(Text(verbatim: label))
         .accessibilityValue(Text(verbatim: value.map { String($0) } ?? "Non disponibile"))
-        .accessibilityAdjustableAction { direction in
-            guard canEdit else { return }
-            let proposed = Int(raw.rounded()) + (direction == .increment ? 1 : -1)
-            if bounds.contains(proposed) { choice = Double(proposed) }
-        }
     }
 }

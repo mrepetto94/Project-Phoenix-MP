@@ -108,8 +108,8 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     }
 
     @discardableResult
-    func start(kg: Int, trial: Bool) -> Bool {
-        guard !closing, engine.start(kg: kg, trial: trial, at: now) else { return false }
+    func start(kg: Int, mode: String, trial: Bool) -> Bool {
+        guard !closing, engine.start(kg: kg, mode: mode, trial: trial, at: now) else { return false }
         pump()
         return true
     }

@@ -36,18 +36,29 @@ final class P1DirectRadio {
     var settling = false
     var canStop = false, running = false, trialRunning = false
     var canStart = false, trialVerified = false, canConfigure = false
-    var canTrial: Bool { connected && !trialVerified && kg == 2 && !busy }
+    var canTrial: Bool {
+        guard idle, canConfigure, !trialVerified, let mode, let kg else { return false }
+        return P1Wire.range(forMode: mode)?.lowerBound == kg
+    }
     var idle: Bool { connected && !busy && !running && !canStop }
-    var mode: String? = "Standard"
+    var mode: String?
     var kg: Int?
     var completed: P1RadioSet?
-    private(set) var starts: [(kg: Int, trial: Bool)] = []
+    private(set) var starts: [(kg: Int, mode: String, trial: Bool)] = []
     private(set) var loads: [Int] = []
     private(set) var suspensions = 0, disconnects = 0, consumed = 0
     private(set) var queued = false
 
+    private(set) var connects = 0
+    func connect() {
+        connects += 1
+        connecting = true
+        onChange?()
+    }
     func reading(_ kg: Int, armed: Bool = true) {
+        if mode == nil { mode = "Standard" }
         self.kg = kg
+        busy = false
         connected = true
         connecting = false
         trialVerified = armed
@@ -56,8 +67,9 @@ final class P1DirectRadio {
         onChange?()
     }
     // Count every call, even one that the real BLE engine would reject.
-    func start(kg: Int, trial: Bool) -> Bool {
-        starts.append((kg, trial))
+    func start(kg: Int, mode: String, trial: Bool) -> Bool {
+        starts.append((kg, mode, trial))
+        canConfigure = false
         queued = true
         busy = true
         canStop = true
@@ -68,11 +80,15 @@ final class P1DirectRadio {
     private(set) var settings: [String] = []
     func canConfigure(kg: Int, mode: String) -> Bool {
         canConfigure && idle && !uncertain && !settling && completed == nil &&
-            (mode == "Standard" ? (2...10).contains(kg) : P1Wire.presetKG(forMode: mode) == kg)
+            (mode != self.mode || kg != self.kg) && P1Wire.range(forMode: mode)?.contains(kg) == true
     }
     func configure(kg: Int, mode: String = "Standard") -> Bool {
         loads.append(kg)
         settings.append(mode)
+        busy = true
+        canStart = false
+        canConfigure = false
+        onChange?()
         return true
     }
     func moving(trial: Bool = false) {
@@ -89,7 +105,8 @@ final class P1DirectRadio {
         trialRunning = false
         canStop = false
         completed = result
-        canStart = connected && result == nil && trialVerified
+        canConfigure = connected && result == nil
+        canStart = canConfigure && trialVerified
         onChange?()
     }
     func consume(id: UUID) {
@@ -105,6 +122,8 @@ final class P1DirectRadio {
     func disconnect() {
         disconnects += 1
         connected = false
+        connecting = false
+        mode = nil
         canConfigure = false
         trialVerified = false
         kg = nil
@@ -238,7 +257,7 @@ private func exerciseSolo() throws {
         s.configure(6, version: s.epoch)
         s.start(6, trial: true, version: s.epoch)
         check(radio.loads.isEmpty && radio.starts.isEmpty, "unverified non-trial load")
-        s.configure(2, version: s.epoch)
+        s.prepare("Standard", target: 8, version: s.epoch)
         check(radio.loads == [2] && radio.starts.isEmpty, "explicit trial reduction")
         radio.reading(2, armed: false)
         s.start(2, trial: true, version: s.epoch)
@@ -248,11 +267,10 @@ private func exerciseSolo() throws {
         let stamp = s.epoch
         radio.reading(6)
         s.configure(8, version: stamp)
-        s.choice = 6
+        s.rotate(6, modeField: false, version: stamp)
         s.configure(6, version: s.epoch)
         s.start(6, trial: false, version: s.epoch)
-        check(radio.loads == [2] && radio.starts.count == 1, "override prescription or stale version")
-        s.choice = nil
+        check(s.selectedKG == 8 && radio.loads == [2] && radio.starts.count == 1, "implicit override or stale version")
         radio.uncertain = true
         s.configure(8, version: s.epoch)
         radio.uncertain = false
@@ -269,7 +287,8 @@ private func exerciseSolo() throws {
         check(radio.starts.count == 2 && radio.starts[1].kg == 8, "prescribed load failed")
     }
 
-    for target in [1, 11, 28, 75] {
+    do {
+        let target = 1
         let s = try offline([set("Squat", target)])
         s.radio.reading(2, armed: false)
         s.configure(2, version: s.epoch)
@@ -279,7 +298,7 @@ private func exerciseSolo() throws {
         s.start(8, trial: false, version: s.epoch)
         check(s.radio.starts.isEmpty && s.radio.loads.isEmpty, "unsupported target \(target) started")
     }
-    for target in [2, 8, 10] {
+    for target in [2, 8, 10, 11, 28, 75] {
         let s = try offline([set("Squat", target)])
         s.radio.reading(target)
         s.start(target, trial: false, version: s.epoch)
@@ -347,91 +366,191 @@ private func exerciseSolo() throws {
         s.start(6, trial: false, version: s.epoch)
         check(radio.starts.count == 2 && radio.loads.isEmpty, "finished plan rearmed")
     }
-    for (index,key) in P1Wire.modes.enumerated() where key != "Standard" {
+    // The Crown can stage a free selection before either radio is available.
+    // Preparation and activation are different gestures, including at 75 kg.
+    let modes = [("Standard", 2), ("Eccentric", 6), ("Chain", 10), ("Speed", 10)]
+    check(P1Wire.modes == modes.map { $0.0 }, "Crown mode order")
+    for (index, pair) in modes.enumerated() {
+        let (key, minimum) = pair
         let s = try offline()
-        let radio = s.radio
-        let kg = P1Wire.presetKG(forMode: key)!
-        radio.reading(10)
-        let oldStamp = s.epoch
-        s.toggleMode()
-        check(s.editingMode && s.selectedMode == "Standard", "mode focus")
-        s.rotate(Double(index), modeField: true, version: oldStamp)
-        check(!s.changedMode, "old crown field")
-        s.rotate(Double(index), modeField: true, version: s.epoch)
-        check(s.selectedKG == kg && s.changedMode && radio.loads.isEmpty, "Crown is preview only")
-        s.start(10, trial: false, version: s.epoch)
-        s.configure(kg, version: s.epoch)
-        s.changeMode(key, kg: kg+1, version: s.epoch)
-        s.changeMode(key, kg: kg, version: oldStamp)
-        s.changeMode("Standard", kg: 2, version: s.epoch)
-        check(radio.starts.isEmpty && radio.loads.isEmpty, "conflicting or stale gesture")
-        s.phase(.inactive)
-        s.changeMode(key, kg: kg, version: s.epoch)
-        s.phase(.active)
-        check(!s.editingMode && !s.changedMode && radio.loads.isEmpty, "wrist-down cancellation")
-        s.toggleMode()
-        s.rotate(Double(index), modeField: true, version: s.epoch)
-        radio.reading(8)
-        s.changeMode(key, kg: kg, version: s.epoch)
-        check(radio.loads.isEmpty && !s.editingMode, "machine load changed externally")
-        s.toggleMode()
-        s.rotate(Double(index), modeField: true, version: s.epoch)
-        let version = s.epoch
-        radio.settling = true
-        s.changeMode(key, kg: kg, version: version)
-        radio.settling = false
-        check(radio.loads.isEmpty, "unsettled")
-        s.changeMode(key, kg: kg, version: version)
-        s.changeMode(key, kg: kg, version: version)
-        check(radio.settings == [key] && radio.loads == [kg], "exactly one explicit mode change")
-        radio.mode = key
-        radio.reading(kg, armed: false)
-        s.start(kg, trial:false, version:s.epoch)
-        check(radio.starts.isEmpty, "manual start only")
-        s.toggleMode()
-        s.rotate(0, modeField: true, version: s.epoch)
-        s.changeMode("Standard", kg: 2, version: s.epoch)
-        check(radio.loads == [kg,2] && radio.starts.isEmpty, "return to Standard")
-    }
-    for (target, key) in [(15, "Chain"), (20, "Speed")] {
-        let s = try offline([set("Squat", target)])
         let r = s.radio
-        r.reading(2, armed: false)
-        s.configure(2, version:s.epoch)
-        s.start(2, trial:true, version:s.epoch)
-        r.reading(8)
-        s.start(8, trial:false, version:s.epoch)
+        check(s.canEdit && !r.connected && s.selectedMode == "Standard", "offline dial")
+        let oldStamp = s.epoch
+        s.rotate(72, modeField: false, version: oldStamp)
+        check(s.selectedKG == 72, "weight before connection")
         s.toggleMode()
-        s.rotate(1, modeField:true, version:s.epoch)
-        s.changeMode("Eccentric",kg:10,version:s.epoch)
-        check(r.loads.isEmpty && r.starts.isEmpty, "no substitution for planned preset")
-        s.rotate(Double(P1Wire.modes.firstIndex(of:key)!), modeField:true, version:s.epoch)
-        s.changeMode(key, kg:target, version:s.epoch)
-        check(r.loads == [target] && r.settings == [key], "matching planned preset unavailable")
+        s.rotate(Double(index), modeField: true, version: oldStamp)
+        s.rotate(-1, modeField: true, version: s.epoch)
+        s.rotate(Double(modes.count), modeField: true, version: s.epoch)
+        s.rotate(.nan, modeField: true, version: s.epoch)
+        check(s.editingMode && s.selectedMode == "Standard", "invalid or stale mode")
+        s.rotate(Double(index), modeField: true, version: s.epoch)
+        check(s.selectedMode == key, "Crown mode")
+        if key != "Standard" { check(s.selectedKG == P1Wire.presetKG(forMode: key), "load carried into new mode") }
+        s.connect(version: s.epoch)
+        s.toggleMode()
+        s.rotate(Double(minimum), modeField: false, version: s.epoch)
+        check(s.selectedKG == minimum, "missing minimum")
+        for invalid in [Double(minimum) - 1, 76.0, .infinity, -.infinity, .nan] {
+            s.rotate(invalid, modeField: false, version: s.epoch)
+            check(s.selectedKG == minimum, "out-of-range rotation")
+        }
+        s.rotate(75, modeField: false, version: s.epoch)
+        s.connect(version: oldStamp)
+        s.prepare(key, target: 75, version: s.epoch)
+        s.configure(75, mode: key, version: s.epoch)
+        s.start(75, mode: key, trial: false, version: s.epoch)
+        check(s.selectedKG == 75 && r.connects == 0 && r.loads.isEmpty && r.starts.isEmpty, "offline command")
+        let linkStamp = s.epoch
+        s.connect(version: linkStamp)
+        s.connect(version: linkStamp)
+        check(r.connects == 1 && !s.canEdit && s.coach.mayReplacePlan?() == false, "duplicate link")
+        r.reading(8, armed: key != "Standard")
+        check(s.selectedMode == key && s.selectedKG == 75 && r.starts.isEmpty && r.loads.isEmpty, "lost offline draft or auto-send")
+        let prepareStamp = s.epoch
+        s.prepare(key, target: 75, version: linkStamp)
+        s.prepare(key, target: 74, version: prepareStamp)
+        s.start(8, trial: false, version: prepareStamp)
+        s.configure(75, mode: key, version: prepareStamp)
+        r.settling = true
+        s.prepare(key, target: 75, version: prepareStamp)
+        r.settling = false
+        check(r.loads.isEmpty && r.starts.isEmpty, "stale or unverified setting")
+        s.prepare(key, target: 75, version: prepareStamp)
+        s.prepare(key, target: 75, version: prepareStamp)
+        check(r.settings == [key] && r.loads == [minimum] && r.starts.isEmpty, "preparation must only set the minimum")
         r.mode = key
-        r.reading(target,armed:false)
-        s.start(target, trial:false, version:s.epoch)
+        r.reading(minimum, armed: false)
+        check(s.selectedKG == minimum, "trial shows wrong load")
+        s.start(minimum, mode: key, trial: false, version: s.epoch)
+        s.start(75, mode: key, trial: true, version: s.epoch)
+        check(r.starts.isEmpty, "trial bypass")
+        s.start(minimum, mode: key, trial: true, version: s.epoch)
+        check(r.starts.count == 1 && r.starts[0].trial && r.starts[0].kg == minimum && r.starts[0].mode == key, "wrong trial")
+        r.moving(trial: true)
+        r.trialVerified = true
+        r.release()
+        check(s.selectedKG == 75 && r.loads == [minimum] && r.starts.count == 1, "trial completion sent an action")
+        let configureStamp = s.epoch
+        s.configure(75, mode: key, version: configureStamp)
+        s.configure(75, mode: key, version: configureStamp)
+        s.start(75, mode: key, trial: false, version: s.epoch)
+        check(r.settings == [key, key] && r.loads == [minimum, 75] && r.starts.count == 1, "wrong load or start before readback")
+        r.reading(75)
+        s.start(75, mode: key, trial: false, version: configureStamp)
+        s.start(75, mode: modes[(index + 1) % modes.count].0, trial: false, version: s.epoch)
+        check(r.starts.count == 1, "stale or cross-mode start")
+        let stamp = s.epoch
+        s.start(75, mode: key, trial: false, version: stamp)
+        s.start(75, mode: key, trial: false, version: stamp)
+        check(r.starts.count == 2 && r.starts[1].kg == 75 && r.starts[1].mode == key && !r.starts[1].trial, "explicit start at maximum")
+        r.moving()
         s.toggleMode()
-        s.rotate(0, modeField:true, version:s.epoch)
-        s.changeMode("Standard",kg:2,version:s.epoch)
-        check(r.loads == [target] && r.starts.isEmpty, "a planned preset cannot arm Standard")
+        s.rotate(50, modeField: false, version: s.epoch)
+        check(!s.canEdit && !s.editingMode && s.selectedKG == 75, "editing a running set")
+    }
+    for (key, minimum) in modes {
+        let s = try offline([set("Squat", 28)])
+        let r = s.radio
+        r.mode = key
+        r.reading(minimum, armed: false)
+        let stamp = s.epoch
+        s.prepare(key, target: 28, version: stamp)
+        check(s.selectedKG == minimum && r.loads.isEmpty && r.starts.isEmpty, "rewrote existing minimum")
+        s.start(minimum, mode: key, trial: true, version: stamp)
+        check(r.starts.isEmpty, "preparation gesture also started trial")
+        s.start(minimum, mode: key, trial: true, version: s.epoch)
+        check(r.starts.count == 1 && r.starts[0].trial && r.starts[0].mode == key, "trial at current minimum")
+        r.moving(trial: true)
+        r.release() // The Stop was not verified. Do not restore or send the working weight.
+        s.configure(28, mode: key, version: s.epoch)
+        s.start(minimum, mode: key, trial: false, version: s.epoch)
+        check(s.selectedKG == minimum && r.loads.isEmpty && r.starts.count == 1, "unverified trial armed a set")
+        s.start(minimum, mode: key, trial: true, version: s.epoch)
+        r.moving(trial: true)
+        r.trialVerified = true
+        r.release()
+        check(s.selectedKG == 28 && r.loads.isEmpty && r.starts.count == 2, "successful retry sent a command")
+    }
+    do {
+        // Retain the plan and its next prescribed set while logging actual effort.
+        let s = try offline([set("Squat", 28), set("Squat", 28)])
+        let r = s.radio
+        let plan = s.diary.plan
+        s.rotate(42, modeField: false, version: s.epoch)
+        check(s.selectedKG == 42 && s.diary.next?.kg == 28, "offline planned override")
+        s.connect(version: s.epoch)
+        r.reading(28)
+        s.start(28, trial: false, version: s.epoch)
+        check(s.selectedKG == 42 && r.loads.isEmpty && r.starts.isEmpty, "connected plan overwrote proposal")
+        s.configure(42, version: s.epoch)
+        r.reading(42)
+        check(s.selectedKG == 42 && r.loads == [42] && r.starts.isEmpty, "confirmed override replaced by plan")
+        s.start(42, trial: false, version: s.epoch)
+        check(r.starts.count == 1 && r.starts[0].kg == 42, "planned override activation")
+        r.moving()
+        let result = P1RadioSet(id: UUID(), kg: 42, reps: 7, mode: "Standard", endedAt: Date())
+        r.release(result)
+        s.record(id: result.id, at: result.endedAt, reps: 7, kg: 42, rir: nil, mode: "Standard")
+        check(s.diary.plan == plan && s.diary.last?.kg == 42 && s.selectedKG == 28, "override leaked to next set")
     }
     do {
         let s = try offline([set("Squat", 8)])
-        s.radio.reading(8)
+        let r = s.radio
+        r.reading(8)
         s.toggleMode()
-        s.rotate(1, modeField: true, version:s.epoch)
-        s.changeMode("Eccentric",kg:10,version:s.epoch)
-        check(s.radio.loads.isEmpty,"do not override today's 8 kg prescription")
+        s.rotate(2, modeField: true, version: s.epoch)
+        s.toggleMode()
+        s.prepare("Chain", target: 8, version: s.epoch)
+        check(r.loads.isEmpty && s.diary.next?.kg == 8, "invalid prescription auto-raised")
+        s.rotate(18, modeField: false, version: s.epoch)
+        s.prepare("Chain", target: 18, version: s.epoch)
+        check(r.loads == [10] && r.settings == ["Chain"] && r.starts.isEmpty, "mode override preparation")
+        r.mode = "Chain"
+        r.reading(10, armed: false)
+        s.toggleMode()
+        s.rotate(3, modeField: true, version: s.epoch)
+        s.toggleMode()
+        s.rotate(10, modeField: false, version: s.epoch)
+        s.start(10, mode: "Speed", trial: true, version: s.epoch)
+        check(r.starts.isEmpty, "same kg in a different mode armed")
+        s.prepare("Speed", target: 10, version: s.epoch)
+        check(r.loads == [10, 10] && r.settings == ["Chain", "Speed"], "same kg mode transition")
+        r.mode = "Speed"
+        r.reading(10, armed: false)
+        s.toggleMode()
+        s.rotate(0, modeField: true, version: s.epoch)
+        s.toggleMode()
+        s.prepare("Standard", target: 8, version: s.epoch)
+        check(r.loads == [10, 10, 2] && r.starts.isEmpty, "return to Standard")
     }
     do {
         let s = try offline()
-        s.radio.reading(8)
-        s.rotate(75,modeField:false,version:s.epoch)
-        check(s.selectedKG == 75,"full range in preview")
-        s.configure(75, version:s.epoch)
-        s.start(75, trial:false, version:s.epoch)
-        check(s.radio.starts.isEmpty && s.radio.loads.isEmpty, "manual panel above 10")
+        let r = s.radio
+        r.reading(10)
+        s.toggleMode()
+        s.rotate(1, modeField: true, version: s.epoch)
+        s.prepare("Eccentric", target: 10, version: s.epoch)
+        check(r.loads.isEmpty, "settings applied while picking mode")
+        s.phase(.inactive)
+        s.prepare("Eccentric", target: 10, version: s.epoch)
+        s.phase(.active)
+        check(!s.editingMode && !s.changedMode && r.loads.isEmpty, "wrist-down cancellation")
+        s.toggleMode()
+        s.rotate(1, modeField: true, version: s.epoch)
+        s.toggleMode()
+        let stamp = s.epoch
+        r.reading(8)
+        s.prepare("Eccentric", target: 10, version: stamp)
+        check(!s.changedMode && !s.editingMode && r.loads.isEmpty, "machine changed externally")
+        s.rotate(75, modeField: false, version: s.epoch)
+        r.disconnect()
+        check(!s.changedMode && s.choice == nil && r.mode == nil, "draft leaked across disconnect")
+        s.rotate(72, modeField: false, version: s.epoch)
+        s.connect(version: s.epoch)
+        r.disconnect()
+        r.reading(9)
+        check(s.selectedKG == 9 && r.loads.isEmpty && r.starts.isEmpty, "failed link retained draft")
     }
     print("OK (\(assertions) Watch Session checks, local journal, no phone or BLE)")
 }

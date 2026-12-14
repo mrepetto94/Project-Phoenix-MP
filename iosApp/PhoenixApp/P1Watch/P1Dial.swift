@@ -10,6 +10,12 @@ struct P1Dial: View {
         let range: ClosedRange<Int>
         let forMode: Bool
         let change: (Double) -> Void
+
+        fileprivate var detent: Double {
+            let lower = Double(range.lowerBound)
+            guard value.isFinite else { return lower }
+            return min(Double(range.upperBound), max(lower, value.rounded()))
+        }
     }
 
     let series: String
@@ -28,7 +34,6 @@ struct P1Dial: View {
     let perform: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var focused: Bool
     private static let orange = Color(red: 1, green: 0.58, blue: 0.16)
     private var accent: Color { Self.orange }
 
@@ -74,6 +79,7 @@ struct P1Dial: View {
                 .font(.system(size: w * 0.102, weight: .semibold, design: .rounded))
                 .foregroundStyle(crown?.forMode == true ? accent : .white)
                 .frame(width: w * 0.74).position(x: w * 0.5, y: h * 0.239)
+                .zIndex(1) // The mode button owns its full tap target on smaller watches too.
                 metric(width: w, height: h).position(x: w * 0.5, y: h * 0.439)
                 Text(verbatim: detail)
                     .font(.system(size: w * 0.078, weight: .medium, design: .rounded))
@@ -105,27 +111,15 @@ struct P1Dial: View {
         }
         .frame(width: width * 0.755, height: height * 0.235)
         .contentShape(Rectangle())
-        .onTapGesture { if !pressing.wrappedValue { weight?() } }
         .accessibilityElement(children: .combine)
 
         return Group {
             if let crown {
-                text.focusable(true).focused($focused)
-                    .digitalCrownRotation(Binding(get: { crown.value }, set: {
-                        if !pressing.wrappedValue { crown.change($0) }
-                    }), from: Double(crown.range.lowerBound), through: Double(crown.range.upperBound), by: 1,
-                    sensitivity: crown.forMode ? .low : .medium, isContinuous: false, isHapticFeedbackEnabled: true)
-                    .task(id: crown.forMode) {
-                        await Task.yield()
-                        if !Task.isCancelled { focused = true }
-                    }
+                text.p1Crown(crown, version: version, frozen: pressing.wrappedValue, onTap: weight)
                     .accessibilityLabel(crown.forMode ? "Modalità" : "Chilogrammi per cavo")
                     .accessibilityValue(Text(verbatim: crown.forMode ? title : value))
-                    .accessibilityAdjustableAction { dir in
-                        guard !pressing.wrappedValue else { return }
-                        let next = Int(crown.value.rounded()) + (dir == .increment ? 1 : -1)
-                        if crown.range.contains(next) { crown.change(Double(next)) }
-                    }
+            } else if let weight {
+                text.onTapGesture { if !pressing.wrappedValue { weight() } }
             } else { text }
         }
     }
@@ -199,5 +193,83 @@ struct P1Dial: View {
         Capsule().fill(color.opacity(intensity))
             .overlay(Capsule().strokeBorder(LinearGradient(colors: [color.opacity(0.72), color.opacity(0.1),
                 color.opacity(0.32)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+    }
+}
+
+// The Crown needs a live writable binding while watchOS is delivering detents.
+// Keep it on the focused view; SwiftUI may reuse that view for many telemetry
+// updates. Only a context switch should reset the detents and input focus.
+private struct P1CrownContext: Hashable {
+    let version: Int
+    let forMode: Bool
+    let range: ClosedRange<Int>
+}
+
+extension View {
+    func p1Crown(_ input: P1Dial.Crown, version: Int = 0, frozen: Bool = false,
+                 onTap: (() -> Void)? = nil) -> some View {
+        modifier(P1CrownInput(input: input, frozen: frozen, onTap: onTap))
+            .id(P1CrownContext(version: version, forMode: input.forMode, range: input.range))
+    }
+}
+
+private struct P1CrownInput: ViewModifier {
+    let input: P1Dial.Crown
+    let frozen: Bool
+    let onTap: (() -> Void)?
+    @State private var detent: Double
+    @FocusState private var focused: Bool
+    @Environment(\.scenePhase) private var phase
+
+    init(input: P1Dial.Crown, frozen: Bool, onTap: (() -> Void)?) {
+        self.input = input
+        self.frozen = frozen
+        self.onTap = onTap
+        _detent = State(initialValue: input.detent)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .focusable()
+            .focused($focused)
+            .digitalCrownRotation(detent: $detent, from: Double(input.range.lowerBound),
+                                  through: Double(input.range.upperBound), by: 1,
+                                  sensitivity: input.forMode ? .medium : .high,
+                                  isContinuous: false, isHapticFeedbackEnabled: true)
+            .defaultFocus($focused, true)
+            .task(id: phase) {
+                guard phase == .active else {
+                    focused = false
+                    return
+                }
+                // The view can appear after the window has already assigned
+                // initial focus, e.g. on connection or sheet dismissal.
+                await Task.yield()
+                if !Task.isCancelled { focused = true }
+            }
+            .onTapGesture {
+                guard phase == .active, !frozen else { return }
+                focused = true
+                onTap?()
+            }
+            .onChange(of: input.detent) { previous, value in
+                // A fast turn can already be one tick ahead of the parent.
+                if detent == previous { detent = value }
+            }
+            .onChange(of: detent) { _, value in
+                guard value != input.detent else { return }
+                guard phase == .active, !frozen, value.isFinite,
+                      Double(input.range.lowerBound) <= value,
+                      value <= Double(input.range.upperBound) else {
+                    detent = input.detent
+                    return
+                }
+                input.change(value)
+            }
+            .accessibilityAdjustableAction { direction in
+                guard phase == .active, !frozen else { return }
+                let next = Int(detent) + (direction == .increment ? 1 : -1)
+                if input.range.contains(next) { detent = Double(next) }
+            }
     }
 }
