@@ -3,7 +3,7 @@ import SwiftUI
 /// One stable geometry for setup, effort and recovery. The clock remains watchOS's.
 struct P1Dial: View {
     enum Action {
-        case button(String, String), hold(Int), stop, skip, hint(String)
+        case button(String, String), hold(Int, trial: Bool), stop, skip, hint(String)
     }
     struct Crown {
         let value: Double
@@ -164,8 +164,8 @@ struct P1Dial: View {
                 label(title, symbol).foregroundStyle(accent)
                     .background(surface(accent, intensity: 0.17))
             }.buttonStyle(.plain)
-        case .hold(let kg):
-            label("Tieni per avviare", "play.fill")
+        case .hold(let kg, let trial):
+            label(trial ? "Tieni · prova \(kg) kg" : "Tieni per avviare", trial ? "hand.tap.fill" : "play.fill")
                 .foregroundStyle(accent)
                 .background {
                     surface(accent, intensity: 0.17)
@@ -176,7 +176,9 @@ struct P1Dial: View {
                 }
                 .clipShape(Capsule())
                 .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("Tieni per avviare a \(kg) kg per cavo")
+                .accessibilityLabel(Text(verbatim: trial
+                    ? "Tieni per provare l’arresto a \(kg) kg per cavo, poi premi Stop"
+                    : "Tieni per avviare a \(kg) kg per cavo"))
                 .onLongPressGesture(minimumDuration: 1.2, maximumDistance: 16, perform: perform,
                                     onPressingChanged: { pressing.wrappedValue = $0 })
         }

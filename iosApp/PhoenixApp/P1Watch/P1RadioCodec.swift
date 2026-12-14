@@ -92,6 +92,7 @@ struct P1RadioSet: Equatable {
     let reps: Int?
     let mode: String?
     let endedAt: Date
+    var provisionalReps = false
 }
 
 // A recognized load is not necessarily writable or remotely startable.
@@ -118,6 +119,10 @@ private struct P1RadioSetting: Equatable {
 private struct P1RadioSample {
     let idle: Bool
     let moving: Bool
+    let released: Bool
+    let parked: Bool
+    let leftOut: Bool
+    let rightOut: Bool
     let mode: String?
     let kg: Int?
     let first: Int
@@ -128,8 +133,18 @@ private struct P1RadioSample {
         func word(_ position: Int) -> Int {
             Int(packet[position]) * 256 + Int(packet[position + 1])
         }
-        idle = packet[5] == 2 && packet[6] == 2 && word(15) == 49 && word(17) == 49
+        let unloaded = word(15) == 49 && word(17) == 49
+        released = packet[5] == 2 && packet[6] == 2
+        idle = released && unloaded
         moving = packet[5] == 4 && packet[6] == 4
+        // Raw v6 bilateral excursion, signed velocity and power. Only
+        // classify docked cables within the low-noise range seen at rest.
+        func magnitude(_ i: Int) -> Int { abs(Int(Int16(bitPattern: UInt16(word(i))))) }
+        leftOut = (150...5000).contains(word(25))
+        rightOut = (150...5000).contains(word(27))
+        parked = moving && unloaded && word(25) <= 8 && word(27) <= 8 &&
+            magnitude(29) <= 16 && magnitude(31) <= 16 &&
+            magnitude(33) <= 2 && magnitude(35) <= 2
         mode = packet[7] == packet[8] ? P1Wire.mode(packet[7]) : nil
         let load = word(11)
         kg = mode != nil && load == word(13) && (10...750).contains(load) && load % 10 == 0 ? load / 10 : nil
@@ -151,25 +166,59 @@ private struct P1RadioEffort {
     var valid = true
     var end: Int64?
     var endedAt: Date?
-    var reps: Int? {
+    // Counters are per cable and cumulative. In the P1 recordings one
+    // side can update a poll earlier; do not blink out the previous rep.
+    var paired: Int? {
         valid && first == second && (1...999).contains(first) ? first : nil
     }
+    var live: Int? {
+        guard valid else { return nil }
+        if let paired { return paired }
+        if first > 0 && second == 0 && extendedLeft && !extendedRight { return first }
+        if second > 0 && first == 0 && extendedRight && !extendedLeft { return second }
+        return min(first, second)
+    }
+    var provisional: Bool { !valid || first != second }
+    private(set) var extendedLeft = false
+    private(set) var extendedRight = false
+    private(set) var parkedSince: Int64?
+    var bothExtended: Bool { extendedLeft && extendedRight }
 
     mutating func update(_ sample: P1RadioSample, idle: Bool, now: Int64) {
         let left = sample.first - origin.first, right = sample.second - origin.second
+        let changed = left != first || right != second
         valid = valid && left >= first && right >= second && max(left,right) <= 999
         first = left
         second = right
+        if sample.moving {
+            extendedLeft = extendedLeft || sample.leftOut
+            extendedRight = extendedRight || sample.rightOut
+        }
+        if sample.parked && !changed && paired != nil && bothExtended && end == nil {
+            if parkedSince == nil { parkedSince = now }
+        } else {
+            parkedSince = nil
+        }
         if idle && end == nil {
             end = now
             endedAt = Date()
         }
     }
+
+    func result(interrupted: Bool) -> P1RadioSet? {
+        guard let endedAt else { return nil }
+        let estimate = live.flatMap { $0 > 0 ? $0 : nil }
+        return P1RadioSet(id: UUID(), kg: origin.kg, reps: estimate, mode: origin.mode,
+                          endedAt: endedAt, provisionalReps: interrupted || provisional)
+    }
+
 }
 
 // All deadlines are absolute, in monotonic milliseconds including sleep.
 // Exactly one reader. Neither an ATT write nor a control ACK is a measurement.
 struct P1RadioEngine {
+    private static let progressTimeout: Int64 = 180_000
+    private static let parkedInterval: Int64 = 30_000
     private enum Request { case info, status, poll, configure, start, stop }
     private enum Action { case configure(P1RadioSetting), start(trial: Bool) }
     private struct Intent {
@@ -181,8 +230,10 @@ struct P1RadioEngine {
     private struct Run {
         let setting: P1RadioSetting
         let trial: Bool
-        let deadline: Int64
+        var deadline: Int64
         let confirmation: Int64
+        var lastProgress = 0
+        var panelReleaseDeadline: Int64?
         var confirmed = false
     }
     private var query: Request = .info
@@ -204,7 +255,8 @@ struct P1RadioEngine {
     private var consecutiveIdle = 0
     private var baseline: P1RadioSample?
     private var effort: P1RadioEffort?
-    private(set) var completed: P1RadioSet?
+    private var reviews: [P1RadioSet] = []
+    var completed: P1RadioSet? { reviews.first }
     // Proof belongs to one mode on this live connection. An observed mode
     // change, asymmetric sample or loss of the session cancels it.
     private var verifiedMode: String?
@@ -222,17 +274,20 @@ struct P1RadioEngine {
     }
     var busy: Bool { intent != nil || configuring != nil || stopping || (run != nil && !running) }
     var settling: Bool { effort?.end != nil }
-    // A wrist drop can end the link during the six-second counter window.
-    // Keep the measured load only after bilateral idle. Require actual reps.
-    var reviewOnDisconnect: P1RadioSet? {
-        if let completed { return completed }
-        guard let effort, let endedAt = effort.endedAt else { return nil }
-        return P1RadioSet(id: UUID(), kg: effort.origin.kg, reps: nil,
-                          mode: effort.origin.mode, endedAt: endedAt)
+    // Never invent finality at disconnect. A measured count from a released
+    // set can still be offered for explicit confirmation on the review page.
+    var reviewsOnDisconnect: [P1RadioSet] {
+        guard let pending = effort?.result(interrupted: true) else { return reviews }
+        return reviews + [pending]
     }
+    var reviewOnDisconnect: P1RadioSet? { reviewsOnDisconnect.first }
     var kg: Int? { last?.kg }
     var mode: String? { last?.mode }
-    var reps: Int? { effort?.reps ?? completed?.reps }
+    var reps: Int? {
+        if let effort { return effort.live }
+        return completed?.reps
+    }
+    var provisionalReps: Bool { effort?.provisional ?? completed?.provisionalReps ?? false }
     var ownsResistance: Bool { run != nil }
     var ambiguous: Bool { uncertain || ownsResistance || (last != nil && last?.idle == false) }
     func fresh(at now: Int64) -> Bool {
@@ -261,7 +316,7 @@ struct P1RadioEngine {
     }
 
     mutating func consume(id: UUID) {
-        if id == completed?.id { completed = nil }
+        if id == completed?.id { reviews.removeFirst() }
     }
     mutating func cancelIntent() { intent = nil }
 
@@ -324,6 +379,8 @@ struct P1RadioEngine {
                 proofCandidate = false
                 verifiedMode = nil
             }
+        } else if let until = run?.panelReleaseDeadline, now >= until {
+            fail(at: now)
         } else if let run, now >= run.deadline {
             stop(at: now, deliberate: false)
         } else if let run, !run.confirmed && now >= run.confirmation {
@@ -363,7 +420,7 @@ struct P1RadioEngine {
                     return target.command
                 case .start(let trial):
                     guard (trial ? canTrial(at: now) : canStart(at: now)) else { fail(at: now); return nil }
-                    run = Run(setting: action.previous, trial: trial, deadline: now + (trial ? 10000 : 180000),
+                    run = Run(setting: action.previous, trial: trial, deadline: now + (trial ? 10000 : Self.progressTimeout),
                               confirmation: now + 2500)
                     consecutiveIdle = 0
                     outstanding = .start
@@ -470,10 +527,24 @@ struct P1RadioEngine {
                 }
             } else if setting != active.setting ||
                         (!active.confirmed && now >= active.confirmation) ||
-                        (active.confirmed && !sample.idle && !sample.moving) {
+                        (active.confirmed && !sample.released && !sample.moving) ||
+                        (active.panelReleaseDeadline != nil && !sample.released) {
                 fail(at: now)
                 return
-            } else if now >= active.deadline || (active.confirmed && sample.idle) {
+            } else if active.confirmed && sample.released {
+                // A panel or accessory Stop switches both phases before the
+                // load necessarily falls. Retain Stop ownership until two
+                // unloaded readings, without echoing a second motor command.
+                if let until = active.panelReleaseDeadline, now >= until {
+                    fail(at: now)
+                    return
+                }
+                if run?.panelReleaseDeadline == nil { run?.panelReleaseDeadline = now + 2500 }
+                if consecutiveIdle == 2 {
+                    run = nil
+                    if active.trial { baseline = sample }
+                }
+            } else if now >= active.deadline {
                 stop(at: now, deliberate: false)
                 return
             } else if sample.moving {
@@ -487,32 +558,51 @@ struct P1RadioEngine {
     }
 
     private mutating func observe(_ sample: P1RadioSample, at now: Int64) {
-        if sample.moving && effort == nil && completed == nil, let baseline {
+        if let current = effort, current.end != nil,
+           sample.moving || (sample.idle && sample.setting != current.origin.setting) {
+            // The machine may be started manually before late counters
+            // settle. Never apply the new effort's first tick to the old set.
+            if let set = current.result(interrupted: true) { reviews.append(set) }
+            effort = nil
+        }
+        if sample.moving && effort == nil, let baseline {
             effort = P1RadioEffort(origin: baseline)
             self.baseline = nil
         }
         if var current = effort {
-            if sample.moving && current.end != nil {
-                // A new effort before late counter settlement invalidates both.
-                effort = nil
-                baseline = nil
-                return
-            }
             if sample.moving && (sample.mode != current.origin.mode || sample.kg != current.origin.kg) {
                 effort = nil
                 baseline = nil
                 return
             }
+            let previousCount = current.paired ?? 0
             current.update(sample, idle: idle, now: now)
-            if let end = current.end, let endedAt = current.endedAt, now - end >= 6000 {
-                completed = P1RadioSet(id: UUID(), kg: current.origin.kg, reps: current.reps,
-                                       mode: current.origin.mode, endedAt: endedAt)
+            if sample.moving, var active = run, active.confirmed, !active.trial, !stopping,
+               current.bothExtended, let count = current.paired {
+                // Real activity renews the safety watchdog. A stuck phase,
+                // a timer tick or holding the weight cannot renew it.
+                if count > previousCount && count > active.lastProgress {
+                    active.lastProgress = count
+                    active.deadline = now + Self.progressTimeout
+                    run = active
+                }
+                // A recorded mid-set return lasted ~20 s. Only consider
+                // a sustained unloaded, stationary return of BOTH cables
+                // after a bilateral rep, never a target count or pause alone.
+                if let since = current.parkedSince, now - since >= Self.parkedInterval {
+                    stop(at: now, deliberate: false)
+                }
+            }
+            if let end = current.end, now - end >= 6000, let set = current.result(interrupted: false) {
+                reviews.append(set)
                 effort = nil
             } else {
                 effort = current
             }
         }
-        if sample.idle && consecutiveIdle == 2 && effort == nil { baseline = sample }
+        // Retain the most recent released counters even during settlement.
+        // A second activation may begin less than six seconds later.
+        if sample.idle && consecutiveIdle == 2 { baseline = sample }
         else if !sample.idle && effort == nil { baseline = nil }
     }
 }
@@ -526,6 +616,7 @@ extension P1RadioEngine {
         if stopping { next = min(next, stopDeadline) }
         else {
             if let run { next = min(next, run.deadline, run.confirmed ? run.deadline : run.confirmation) }
+            if let until = run?.panelReleaseDeadline { next = min(next, until) }
             if let sampleTime { next = min(next, sampleTime + 1301) }
             if let configuring { next = min(next, configuring.deadline) }
         }

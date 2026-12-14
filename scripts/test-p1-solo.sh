@@ -34,6 +34,8 @@ final class P1DirectRadio {
     var onChange: (() -> Void)?
     var connected = false, connecting = false, uncertain = false, busy = false
     var settling = false
+    var reps: Int?
+    var provisionalReps = false
     var canStop = false, running = false, trialRunning = false
     var canStart = false, trialVerified = false, canConfigure = false
     var canTrial: Bool {
@@ -198,7 +200,7 @@ private func exerciseSolo() throws {
         s.start(6, trial: false, version: epoch)
         check(radio.starts.count == 1, "unapplied Crown value")
         s.phase(.inactive)
-        check(!s.active && !s.pressing && s.choice == nil && radio.suspensions == 1, "wrist down")
+        check(!s.active && !s.pressing && s.selectedKG == 7 && radio.suspensions == 1, "wrist down")
         s.start(6, trial: false, version: s.epoch)
         s.phase(.active)
         s.start(6, trial: false, version: epoch)
@@ -421,7 +423,7 @@ private func exerciseSolo() throws {
         check(r.settings == [key] && r.loads == [minimum] && r.starts.isEmpty, "preparation must only set the minimum")
         r.mode = key
         r.reading(minimum, armed: false)
-        check(s.selectedKG == minimum, "trial shows wrong load")
+        check(s.selectedKG == 75 && s.trialLoad == minimum, "trial overwrote the working target")
         s.start(minimum, mode: key, trial: false, version: s.epoch)
         s.start(75, mode: key, trial: true, version: s.epoch)
         check(r.starts.isEmpty, "trial bypass")
@@ -430,7 +432,8 @@ private func exerciseSolo() throws {
         r.moving(trial: true)
         r.trialVerified = true
         r.release()
-        check(s.selectedKG == 75 && r.loads == [minimum] && r.starts.count == 1, "trial completion sent an action")
+        check(s.selectedKG == 75 && s.stopCheck == .passed && s.trialLoad == nil, "Stop check lost target")
+        check(r.loads == [minimum] && r.starts.count == 1, "trial completion sent an action")
         let configureStamp = s.epoch
         s.configure(75, mode: key, version: configureStamp)
         s.configure(75, mode: key, version: configureStamp)
@@ -455,22 +458,91 @@ private func exerciseSolo() throws {
         r.mode = key
         r.reading(minimum, armed: false)
         let stamp = s.epoch
-        s.prepare(key, target: 28, version: stamp)
-        check(s.selectedKG == minimum && r.loads.isEmpty && r.starts.isEmpty, "rewrote existing minimum")
-        s.start(minimum, mode: key, trial: true, version: stamp)
-        check(r.starts.isEmpty, "preparation gesture also started trial")
-        s.start(minimum, mode: key, trial: true, version: s.epoch)
+        check(s.selectedKG == 28 && s.trialLoad == minimum, "trial at minimum blocked by plan")
+        s.phase(.inactive)
+        s.phase(.active)
+        s.start(minimum, mode: key, trial: true, version: stamp, target: 28)
+        check(r.loads.isEmpty && r.starts.isEmpty, "stale trial hold survived wake")
+        s.start(minimum, mode: key, trial: true, version: s.epoch, target: 28)
         check(r.starts.count == 1 && r.starts[0].trial && r.starts[0].mode == key, "trial at current minimum")
         r.moving(trial: true)
-        r.release() // The Stop was not verified. Do not restore or send the working weight.
+        r.release() // Keep the target editable but disarmed after expiry.
         s.configure(28, mode: key, version: s.epoch)
         s.start(minimum, mode: key, trial: false, version: s.epoch)
-        check(s.selectedKG == minimum && r.loads.isEmpty && r.starts.count == 1, "unverified trial armed a set")
+        check(s.selectedKG == 28 && s.trialLoad == minimum && s.stopCheck == .retry, "trial expiry lost the target")
+        check(r.loads.isEmpty && r.starts.count == 1, "unverified trial armed a set")
         s.start(minimum, mode: key, trial: true, version: s.epoch)
         r.moving(trial: true)
         r.trialVerified = true
         r.release()
         check(s.selectedKG == 28 && r.loads.isEmpty && r.starts.count == 2, "successful retry sent a command")
+    }
+    do {
+        // No plan: turn the Crown before the initial Stop check, then edit
+        // again after preparation. Neither expiry nor wake can arm a set.
+        let s = try offline()
+        let r = s.radio
+        r.reading(8, armed: false)
+        s.rotate(16, modeField: false, version: s.epoch)
+        s.prepare("Standard", target: 16, version: s.epoch)
+        r.reading(2, armed: false)
+        let stamp = s.epoch
+        s.rotate(20, modeField: false, version: stamp)
+        check(s.selectedKG == 20 && s.trialLoad == 2, "turning after preparation blocked the trial")
+        s.start(2, trial: true, version: stamp, target: 16)
+        s.configure(20, version: stamp)
+        check(r.starts.isEmpty && r.loads == [2], "stale hold or bypassed check")
+        s.start(2, trial: true, version: stamp, target: 20)
+        r.moving(trial: true)
+        check(s.stopCheck == .checking && s.displayedReps == nil, "trial shown as a working set")
+        s.phase(.inactive)
+        r.trialVerified = true
+        r.release()
+        s.phase(.active)
+        s.abandonEdits()
+        check(s.selectedKG == 20 && s.stopCheck == .passed, "wake or menu discarded target")
+        check(r.loads == [2] && r.starts.count == 1, "wake or Stop caused an automatic command")
+        s.configure(20, version: s.epoch)
+        r.reading(20)
+        check(s.selectedKG == 20 && r.loads == [2,20] && r.starts.count == 1, "load auto-started")
+        s.start(20, trial: false, version: s.epoch)
+        r.moving()
+        check(r.starts.count == 2 && !r.starts[1].trial && s.displayedReps == 0, "first rep placeholder")
+        r.provisionalReps = true
+        check(s.displayedReps == nil, "missing provisional count shown as zero")
+        r.reps = 4
+        check(s.displayedReps == 4, "live estimate hidden")
+        r.release()
+        r.settling = true
+        check(s.displayedReps == nil, "estimate shown as final")
+        r.provisionalReps = false
+        r.reps = nil
+        check(s.displayedReps == nil, "invented count during settlement")
+        r.reps = 5
+        check(s.displayedReps == 5, "late final count hidden")
+        r.settling = false
+        var result = P1RadioSet(id: UUID(), kg: 20, reps: 5, mode: "Standard", endedAt: Date())
+        check(Session.reviewStep(result) == 2 && Session.reviewStep(nil) == 0, "unexpected review page")
+        result.provisionalReps = true
+        check(Session.reviewStep(result) == 1, "estimate bypassed confirmation")
+        r.release(result)
+        check(s.diary.pending.isEmpty && s.diary.index == 0, "estimate saved without confirmation")
+        s.record(id: result.id, at: result.endedAt, reps: 6, kg: 20, rir: nil, mode: "Standard")
+        check(s.diary.last?.reps == 6, "repetition correction lost")
+    }
+    do {
+        let s = try offline()
+        let r = s.radio
+        r.reading(2, armed: false)
+        s.rotate(33, modeField: false, version: s.epoch)
+        s.start(2, trial: true, version: s.epoch, target: 33)
+        r.moving(trial: true)
+        r.release()
+        check(s.stopCheck == .retry && s.selectedKG == 33 && s.trialLoad == 2, "direct trial lost its draft")
+        s.phase(.background)
+        s.phase(.active)
+        r.reading(2, armed: false)
+        check(s.selectedKG == 2 && s.stopCheck == .none && r.loads.isEmpty, "draft leaked across background")
     }
     do {
         // Retain the plan and its next prescribed set while logging actual effort.

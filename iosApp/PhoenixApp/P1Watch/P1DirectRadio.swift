@@ -32,9 +32,10 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     var kg: Int? { fresh ? engine.kg : nil }
     var mode: String? { fresh ? engine.mode : nil }
     var reps: Int? { fresh ? engine.reps : nil }
-    var completed: P1RadioSet? { saved ?? engine.completed }
+    var provisionalReps: Bool { engine.provisionalReps }
+    var completed: P1RadioSet? { saved.first ?? engine.completed }
 
-    private var saved: P1RadioSet?
+    private var saved: [P1RadioSet] = []
     private var engine = P1RadioEngine()
     private var closing = false
     private var central: CBCentralManager?
@@ -91,7 +92,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     }
 
     func consume(id: UUID) {
-        if saved?.id == id { saved = nil }
+        if saved.first?.id == id { saved.removeFirst() }
         engine.consume(id: id)
         publish()
     }
@@ -130,7 +131,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     private func publish() {
         let new = Display(flags: [connecting, connected, idle, canTrial, canConfigure, canStart,
                                   canStop, trialVerified, trialRunning, busy, running, settling,
-                                  failed, uncertain, fresh], kg: kg, mode: mode, reps: reps,
+                                  failed, uncertain, fresh, provisionalReps], kg: kg, mode: mode, reps: reps,
                           setID: completed?.id)
         guard displayed != new else { return }
         displayed = new
@@ -199,7 +200,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
         failed = failure
         uncertain = uncertain || engine.ambiguous
         if uncertain { UserDefaults.standard.set(true, forKey: Self.unresolvedKey) }
-        saved = saved ?? engine.reviewOnDisconnect
+        saved.append(contentsOf: engine.reviewsOnDisconnect)
         engine = P1RadioEngine()
         closing = false
         publish()

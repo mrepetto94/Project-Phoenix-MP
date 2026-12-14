@@ -467,7 +467,7 @@ do {
     x.send(poll, then: sample(8))
     x.send(start, then:startAck)
     x.send(poll, then: sample(8,4,10,9))
-    verify(x.radio.reps == nil, "asymmetry")
+    verify(x.radio.reps == 9 && x.radio.provisionalReps, "asymmetry")
     verify(x.radio.reviewOnDisconnect == nil, "still running")
     x.radio.stop(at:x.time+8, deliberate:true)
     x.send(stop, then: ack)
@@ -475,7 +475,7 @@ do {
     x.send(poll, then:sample(8,2,10,9))
     verify(x.radio.completed == nil && x.radio.settling, "early completion")
     let early = x.radio.reviewOnDisconnect
-    verify(early?.kg == 8 && early?.reps == nil, "background during late counters")
+    verify(early?.kg == 8 && early?.reps == 9 && early?.provisionalReps == true, "background during late counters")
     for _ in 0..<21 { x.send(poll, then:sample(8,2,10,10)) }
     verify(x.radio.completed?.reps == 10 && x.radio.completed?.kg == 8, "late counter")
     verify(x.radio.reviewOnDisconnect == x.radio.completed, "completed review preserved")
@@ -669,6 +669,114 @@ do {
     verify(x.radio.next(at:x.time+910,writable:false)==nil && x.radio.failed && x.radio.uncertain,
            "held a blocked release indefinitely")
     verify(x.radio.next(at:x.time+911,writable:true)==nil, "replayed after terminal failure")
+}
+// P1 Max v6 telemetry. These inputs model the two halves of a rep,
+// the phase/load release ramp, and delayed cumulative counter reports.
+func travel(_ left: Int, _ right: Int, _ extensionL: Int, _ extensionR: Int,
+            load: Int = 49, velocity: Int = 0, power: Int = 0, phase: UInt8 = 4) -> Data {
+    var packet = Array(P1Wire.decode(sample(2,phase,left,right))![3..<37])
+    for (offset, n) in [(15,load),(17,load),(25,extensionL),(27,extensionR),
+                        (29,velocity),(31,velocity),(33,power),(35,power)] {
+        packet[offset-3] = UInt8(truncatingIfNeeded: n >> 8)
+        packet[offset-2] = UInt8(truncatingIfNeeded: n)
+    }
+    return P1Wire.frame(packet)
+}
+func fullSet() -> Rig {
+    var x = Rig()
+    x.arm()
+    verify(x.radio.start(kg: 2, trial: false, at: x.time+8), "full set after proof")
+    x.send(poll, then: sample(2))
+    x.send(start, then:startAck)
+    return x
+}
+do {
+    var x = fullSet()
+    // A long setup with no rep and empty cables cannot imply the end.
+    for _ in 0..<120 { x.send(poll,then:travel(0,0,0,0)) }
+    x.send(poll,then:travel(0,0,350,510))
+    x.send(poll,then:travel(1,0,240,280))
+    verify(x.radio.reps == 0 && x.radio.provisionalReps,"one side got ahead")
+    x.send(poll,then:travel(1,1,220,220))
+    verify(x.radio.reps == 1 && !x.radio.provisionalReps,"symmetric live rep")
+    x.send(poll,then:travel(1,2,400,400))
+    verify(x.radio.reps == 1 && x.radio.provisionalReps,"previous rep disappeared")
+    x.send(poll,then:travel(2,2,0,0))
+    for _ in 0..<86 { x.send(poll,then:travel(2,2,2,5)) }
+    verify(x.radio.ownsResistance && !x.radio.busy, "inter-set pause released load")
+    x.send(poll,then:travel(2,2,401,386))
+    x.send(poll,then:travel(3,3,200,220))
+    for _ in 0..<100 { x.send(poll,then:travel(3,3,3,4,velocity:-2)) }
+    verify(x.radio.running, "returned cables require continuous dwell")
+    x.send(poll,then:travel(3,3,2,5))
+    x.send(stop,then:ack)
+    x.send(poll,then:sample(2,2,3,3))
+    x.send(poll,then:sample(2,2,3,3))
+    verify(!x.radio.ownsResistance && x.radio.settling, "park release readback")
+    for _ in 0..<22 { x.send(poll,then:sample(2,2,3,3)) }
+    verify(x.radio.completed?.reps == 3 && x.radio.completed?.provisionalReps == false, "park review")
+}
+for held in [travel(2,2,0,80),travel(2,2,81,0),travel(2,2,0,0,load:199),
+             travel(2,2,0,0,velocity:-100),travel(2,2,0,0,power:12),travel(2,1,0,0)] {
+    var x = fullSet()
+    x.send(poll,then:travel(0,0,310,250))
+    for _ in 0..<115 { x.send(poll,then:held) }
+    verify(x.radio.running && !x.radio.busy, "false release while held, moving or uneven")
+}
+do {
+    var x = fullSet()
+    x.send(poll,then:travel(0,0,310,250))
+    for i in 1...700 {
+        x.send(poll,then:travel(i/40,i/40,280,302))
+    }
+    verify(x.radio.running && x.radio.reps == 17,"progressing set ended at fixed deadline")
+    // Physical Stop: both phases lead the unloaded readings by one poll.
+    x.send(poll,then:travel(17,17,0,0,load:199,phase:2))
+    verify(x.radio.canStop && !x.radio.idle, "phase alone finished set")
+    x.send(poll,then:sample(2,2,17,17))
+    verify(x.radio.canStop,"single idle released ownership")
+    x.send(poll,then:sample(2,2,17,17))
+    verify(!x.radio.canStop && x.radio.settling && x.radio.reviewOnDisconnect?.reps == 17 &&
+           x.radio.reviewOnDisconnect?.provisionalReps == true, "panel Stop did not preserve reps")
+    for _ in 0..<22 { x.send(poll,then:sample(2,2,18,18)) }
+    verify(x.radio.completed?.reps == 18,"missed late count")
+}
+do {
+    var x = fullSet()
+    x.send(poll,then:travel(0,0,350,350))
+    for _ in 0..<9 { x.send(poll,then:travel(1,1,30,30,load:199,phase:2)) }
+    x.send(stop,then:ack)
+    x.send(poll,then:sample(2,2,1,1))
+    x.send(poll,then:sample(2,2,1,1))
+    verify(x.radio.failed && x.radio.uncertain,"unconfirmed panel stop granted release")
+}
+do {
+    var x = Rig()
+    x.begin(sample(4,2,139,183))
+    x.send(poll,then:sample(4,4,139,183))
+    for _ in 0..<16 { x.send(poll,then:sample(4,2,140,184)) }
+    x.send(poll,then:sample(4,2,141,185))
+    // Start again before six seconds, as in the captured 3×2.
+    x.send(poll,then:sample(4,4,142,186))
+    verify(x.radio.reps == 1 && x.radio.completed?.reps == 2 &&
+           x.radio.completed?.provisionalReps == true, "lost either set in rapid repeat")
+    x.send(poll,then:sample(4,4,143,187))
+    for _ in 0..<23 { x.send(poll,then:sample(4,2,143,187)) }
+    let queue = x.radio.reviewsOnDisconnect
+    verify(queue.count == 2 && queue.map(\.reps) == [2,2], "review order on disconnect")
+    x.radio.consume(id:queue[1].id)
+    verify(x.radio.completed == queue[0], "out-of-order consumption")
+    x.radio.consume(id:queue[0].id)
+    verify(x.radio.completed == queue[1] && !queue[1].provisionalReps,"next review not exposed")
+}
+do {
+    var x = Rig()
+    x.begin(sample(2))
+    x.send(poll,then:travel(0,0,500,0))
+    x.send(poll,then:travel(4,0,0,0))
+    verify(x.radio.reps == 4 && x.radio.provisionalReps,"unilateral live count")
+    for _ in 0..<23 { x.send(poll,then:sample(2,2,4,0)) }
+    verify(x.radio.completed?.reps == 4 && x.radio.completed?.provisionalReps == true, "unilateral must be confirmed")
 }
 print("OK (\(assertions) checks, watchOS radio state machine, no Bluetooth)")
 SWIFT
