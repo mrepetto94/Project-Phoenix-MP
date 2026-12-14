@@ -43,6 +43,11 @@ final class P1DirectRadio {
     var kg: Int?
     var completed: P1RadioSet?
     private(set) var starts: [(kg: Int, mode: String)] = []
+    private(set) var stops = 0
+    func stop() {
+        stops += 1
+        release()
+    }
     private(set) var loads: [Int] = []
     private(set) var suspensions = 0, disconnects = 0, consumed = 0
     private(set) var queued = false
@@ -172,6 +177,86 @@ private func exerciseSolo() throws {
         session.phase(.active)
         check(session.coach.refreshes == 1 && session.active, "did not open offline")
         return session
+    }
+
+    // Hardware and Shortcut inputs use the actual in-memory Session. No
+    // connection, configuration, health data or motors are touched here.
+    do {
+        check(Session.onWrist == nil, "cold shortcut created an owner")
+        let s = try offline()
+        let r = s.radio
+        check(Session.onWrist === s && s.performAction(pressedAt: Date()) == .unavailable,
+              "cold start from shortcut")
+        check(r.connects == 0 && r.loads.isEmpty, "shortcut initiated configuration")
+        let old = Date()
+        r.reading(20)
+        check(s.performAction(pressedAt: old) == .unavailable, "event predates confirmation")
+        let press = Date()
+        check(s.performAction(pressedAt: press, now: press.addingTimeInterval(3)) == .unavailable,
+              "delayed button activated load")
+        check(s.performAction(pressedAt: press, now: press.addingTimeInterval(-1)) == .unavailable,
+              "future timestamp")
+        check(s.performAction(pressedAt: press) == .requested && r.starts.count == 1 &&
+              r.starts[0].kg == 20 && r.starts[0].mode == "Standard", "hardware start")
+        check(s.performAction(pressedAt: nil) == .stopped && r.stops == 1, "pre-ACK Stop")
+        check(s.performAction(pressedAt: press) == .unavailable && r.starts.count == 1, "replay")
+        check(s.performAction(pressedAt: nil) == .needsTap, "unidentified surface started a set")
+        s.prepareAction(version: s.epoch)
+        let until = s.actionReadyUntil!
+        check(s.performAction(pressedAt: nil, now: until) == .needsTap, "expired one-shot")
+        s.expireAction(until)
+        s.prepareAction(version: s.epoch)
+        check(s.performAction(pressedAt: nil) == .requested && r.starts.count == 2, "shortcut fallback")
+        check(s.actionReadyUntil == nil, "fallback survived Start")
+        r.moving()
+        s.phase(.inactive)
+        check(s.performAction(pressedAt: nil) == .stopped && r.stops == 2, "Stop while inactive")
+        check(s.performAction(pressedAt: Date()) == .unavailable, "inactive activation")
+        s.phase(.active)
+        check(s.performAction(pressedAt: nil) == .needsTap, "empty repeat activated load")
+        s.prepareAction(version: s.epoch)
+        s.rotate(21, modeField: false, version: s.epoch)
+        check(s.actionReadyUntil == nil && s.performAction(pressedAt: Date()) == .unavailable,
+              "draft must be explicitly configured")
+        s.rotate(20, modeField: false, version: s.epoch)
+        s.prepareAction(version: s.epoch)
+        s.options = true
+        check(s.actionReadyUntil == nil && s.performAction(pressedAt: Date()) == .unavailable, "sheet")
+        s.options = false
+        s.pressing = true
+        check(s.performAction(pressedAt: Date()) == .unavailable, "concurrent hold")
+        s.pressing = false
+        s.prepareAction(version: s.epoch)
+        r.reading(16)
+        check(s.actionReadyUntil == nil && s.performAction(pressedAt: nil) == .needsTap, "panel change")
+        r.moving()
+        check(s.performAction(pressedAt: Date()) == .unavailable && r.stops == 2, "machine owned set")
+        r.release()
+        s.phase(.background)
+        check(s.performAction(pressedAt: Date()) == .unavailable && r.starts.count == 2, "background")
+    }
+    do {
+        let s = try offline([set("Squat", 20)])
+        let r = s.radio
+        r.reading(8)
+        check(s.performAction(pressedAt: Date()) == .unavailable, "wrong observed load")
+        s.configure(20, version: s.epoch)
+        check(s.performAction(pressedAt: Date()) == .unavailable, "during load change")
+        r.reading(20)
+        r.uncertain = true
+        check(s.performAction(pressedAt: Date()) == .unavailable, "unresolved Stop")
+        r.uncertain = false
+        r.settling = true
+        check(s.performAction(pressedAt: Date()) == .unavailable, "awaiting final reps")
+        r.settling = false
+        s.toggleMode()
+        check(s.performAction(pressedAt: Date()) == .unavailable, "mode wheel")
+        s.toggleMode()
+        s.prepareAction(version: s.epoch)
+        let next = try offline()
+        check(Session.onWrist === next && s.performAction(pressedAt: nil) == .unavailable,
+              "lost window ownership")
+        check(r.starts.isEmpty && r.stops == 0, "non-ready action wrote motor")
     }
 
     do {

@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchKit
+import AppIntents
 
 @main
 struct P1WatchApp: App {
@@ -12,6 +13,66 @@ struct P1WatchApp: App {
 // neither connection nor any command waits for a phone to be reachable.
 @MainActor
 private final class Session: ObservableObject {
+    // An App Shortcut can run without a window. Never create a radio, wake a
+    // previous workout or queue a load on behalf of that cold invocation.
+    static weak var onWrist: Session?
+    @Published var options = false {
+        didSet { if options != oldValue { invalidateAction() } }
+    }
+    @Published private(set) var actionReadyUntil: Date?
+    private var actionChanged = Date()
+    private var lastPress: Date?
+    private var readyClock: ContinuousClock.Instant?
+    private func invalidateAction() {
+        actionChanged = Date()
+        readyClock = nil
+        if actionReadyUntil != nil { actionReadyUntil = nil }
+    }
+
+    private var actionAvailable: Bool {
+        Self.onWrist === self && !options && !pressing && !editingMode && validPage(epoch) &&
+        radio.connected && radio.idle && radio.canStart &&
+        selectedMode == radio.mode && selectedKG == radio.kg
+    }
+
+    // A Shortcut run by another surface may lack a hardware timestamp.
+    // For that path a tap on the confirmed kg enables exactly one local
+    // invocation, never a durable, global toggle.
+    func prepareAction(version: Int) {
+        guard version == epoch, actionAvailable else { return }
+        if actionReadyUntil != nil { invalidateAction(); return }
+        readyClock = .now
+        actionReadyUntil = Date().addingTimeInterval(15)
+        WKInterfaceDevice.current().play(.click)
+    }
+    func expireAction(_ deadline: Date) {
+        if actionReadyUntil == deadline { invalidateAction() }
+    }
+
+    enum ActionOutcome { case requested, stopped, needsTap, unavailable }
+    func performAction(pressedAt: Date?, now: Date = Date()) -> ActionOutcome {
+        // Stop wins even while a Start is pending, while inactive, or
+        // while a previous Stop is still awaiting the device response.
+        if radio.canStop {
+            invalidateAction()
+            radio.stop()
+            return .stopped
+        }
+        guard actionAvailable, let kg = radio.kg, let mode = radio.mode else { return .unavailable }
+        if let stamp = pressedAt {
+            guard stamp >= actionChanged, stamp > (lastPress ?? .distantPast),
+                  (0...2.5).contains(now.timeIntervalSince(stamp)) else { return .unavailable }
+            lastPress = stamp
+        } else {
+            guard let until = actionReadyUntil, let readyClock, now < until,
+                  now >= until.addingTimeInterval(-15), readyClock.duration(to: .now) < .seconds(15)
+            else { return .needsTap }
+        }
+        // Consume before the transport callback. A second invocation can
+        // cancel this one but cannot be replayed after the next release.
+        return start(kg, mode: mode, version: epoch) ? .requested : .unavailable
+    }
+
     let radio = P1DirectRadio()
     let diary: P1WatchDiary
     let coach: P1SoloCoach
@@ -83,12 +144,14 @@ private final class Session: ObservableObject {
     }
     func toggleMode() {
         guard canEdit, !pressing else { return }
+        invalidateAction()
         epoch &+= 1
         editingMode.toggle()
     }
     func rotate(_ newValue: Double, modeField: Bool, version: Int) {
         guard version == epoch, canEdit, !pressing, editingMode == modeField,
               newValue.isFinite else { return }
+        invalidateAction()
         if modeField {
             guard (0...Double(P1Wire.modes.count - 1)).contains(newValue) else { return }
             let name = P1Wire.modes[Int(newValue.rounded())]
@@ -127,6 +190,7 @@ private final class Session: ObservableObject {
     }
 
     func phase(_ phase: ScenePhase) {
+        invalidateAction()
         epoch &+= 1
         active = phase == .active
         guard active else {
@@ -138,6 +202,7 @@ private final class Session: ObservableObject {
             }
             return
         }
+        Self.onWrist = self
         let before = diary.plan?.date
         if manual == nil && !radio.connected && !radio.connecting &&
             !radio.uncertain && !radio.busy && radio.completed == nil && !radio.canStop {
@@ -151,6 +216,7 @@ private final class Session: ObservableObject {
     }
 
     private func radioChanged() {
+        invalidateAction()
         epoch &+= 1
         let changed = previousKG != radio.kg || previousMode != radio.mode
         // A new dial version invalidates the old hold even if the Crown
@@ -192,13 +258,15 @@ private final class Session: ObservableObject {
         if !radio.configure(kg: kg, mode: mode) { clearProposals() }
     }
 
-    func start(_ kg: Int, mode: String = "Standard", version: Int) {
-        guard validPage(version), radio.connected, radio.idle, !editingMode, radio.canStart,
+    @discardableResult
+    func start(_ kg: Int, mode: String = "Standard", version: Int) -> Bool {
+        guard validPage(version), !options, radio.connected, radio.idle, !editingMode, radio.canStart,
               radio.mode == mode, radio.kg == kg, selectedMode == mode, selectedKG == kg,
-              P1Wire.range(forMode: mode)?.contains(kg) == true else { return }
+              P1Wire.range(forMode: mode)?.contains(kg) == true else { return false }
+        invalidateAction()
         epoch &+= 1
         cancelEdit()
-        _ = radio.start(kg: kg, mode: mode)
+        return radio.start(kg: kg, mode: mode)
     }
 
     func record(id: UUID?, at end: Date, reps: Int, kg: Int?, rir: String?, mode: String) {
@@ -226,6 +294,7 @@ private final class Session: ObservableObject {
     }
 
     func abandonEdits() {
+        invalidateAction()
         epoch &+= 1
         suspendEditing()
     }
@@ -233,6 +302,41 @@ private final class Session: ObservableObject {
     func update(_ success: Bool, upload: Bool = false) {
         saveFailed = !success
         if success && upload { coach.refresh() }
+    }
+}
+
+struct P1SetIntent: AppIntent {
+    static let title: LocalizedStringResource = "Serie P1 Max"
+    static let description = IntentDescription("Avvia la serie pronta sul Watch oppure interrompi quella in corso.")
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+    static var openAppWhenRun: Bool { false }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let press = systemContext.preciseTimestamp
+        guard let session = Session.onWrist else { throw P1ActionError.open }
+        switch session.performAction(pressedAt: press) {
+        case .stopped, .requested: return .result()
+        case .unavailable: throw P1ActionError.open
+        case .needsTap: throw P1ActionError.tapWeight
+        }
+    }
+}
+
+private enum P1ActionError: LocalizedError {
+    case open, tapWeight
+    var errorDescription: String? {
+        switch self {
+        case .open: return "Apri P1 Max sul Watch e controlla il peso."
+        case .tapWeight: return "Tocca i kg sul Watch, poi premi il tasto Azione."
+        }
+    }
+}
+
+struct P1Shortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: P1SetIntent(), phrases: ["Gestisci la serie con \(.applicationName)"],
+                    shortTitle: "Serie P1 Max", systemImageName: "dumbbell.fill")
     }
 }
 
@@ -245,8 +349,12 @@ private struct P1Wrist: View {
     private var coach: P1SoloCoach { session.coach }
     @State private var finish = false
     @State private var free = false
+    @State private var showButtonHelp = false
 
-    @State private var options = false
+    private var options: Bool {
+        get { session.options }
+        nonmutating set { session.options = newValue }
+    }
 
     private var series: String {
         if book.count > 0 { return "Serie \(min(book.index + 1, book.count))/\(book.count)" }
@@ -307,7 +415,13 @@ private struct P1Wrist: View {
         .minimumScaleFactor(0.78)
         .onChange(of: phase, initial: true) { _, current in session.phase(current) }
         .onChange(of: menuAvailable) { _, allowed in if !allowed { options = false } }
-        .sheet(isPresented: $options) {
+        .task(id: session.actionReadyUntil) {
+            guard let deadline = session.actionReadyUntil else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+            catch { return }
+            session.expireAction(deadline)
+        }
+        .sheet(isPresented: $session.options) {
             ScrollView { controls }
                 .privacySensitive()
         }
@@ -325,12 +439,12 @@ private struct P1Wrist: View {
     private var effort: some View {
         let count = session.displayedReps
         let target = book.next?.reps
-        let title = radio.running ? exercise : "Conferma P1 Max"
+        let title = radio.running ? exercise : "Attendo conferma"
         let kg = radio.kg.map { "\($0) kg/cavo" } ?? "Attendo la P1 Max"
         let estimated = radio.provisionalReps && count != nil
         let fraction = target.flatMap { goal in count.map { Double($0) / Double(goal) } }
         return P1Dial(series: series, title: title, value: count.map(String.init) ?? "–",
-                      suffix: target.map { "/\($0)" } ?? "",
+                      suffix: target.map { "/\($0)" } ?? "rip.",
                       detail: estimated ? "Stima · " + kg : kg, fraction: fraction,
                       action: radio.canStop ? .stop : .hint("Stop sulla P1 Max")) {
             if radio.canStop { radio.stop() }
@@ -398,6 +512,7 @@ private struct P1Wrist: View {
                     send = { session.configure(kg, mode: mode, version: stamp) }
                 }
             } else if radio.canStart {
+                if session.actionReadyUntil != nil { detail = unit + " · Tasto pronto" }
                 action = .hold(kg)
                 send = { session.start(kg, mode: mode, version: stamp) }
             } else {
@@ -405,7 +520,7 @@ private struct P1Wrist: View {
             }
         }
         var dial = P1Dial(series: series, title: modeTitle(mode), value: selected.map(String.init) ?? "–",
-                          detail: detail, fraction: selected.map { Double($0) / 75.0 },
+                          detail: detail,
                           action: action, perform: send)
         dial.version = stamp
         dial.menu = openOptions
@@ -413,6 +528,9 @@ private struct P1Wrist: View {
             dial.mode = session.toggleMode
             dial.crown = input
             if session.editingMode { dial.weight = session.toggleMode }
+            else if confirmed && radio.canStart {
+                dial.weight = { session.prepareAction(version: stamp) }
+            }
         }
         dial.pressing = $session.pressing
         return dial
@@ -451,6 +569,22 @@ private struct P1Wrist: View {
                             Button("Termina e salva") { options = false; session.update(book.finish(), upload: true) }
                         }
                 }
+            }
+            Button {
+                showButtonHelp.toggle()
+            } label: {
+                Label("Tasto Azione", systemImage: "bolt.fill")
+                    .font(.footnote)
+            }
+            if showButtonHelp {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Impostazioni → Tasto Azione → Comando rapido → Serie P1 Max")
+                    Text("A peso confermato, premi per avviare. Premi di nuovo per fermare.")
+                    Text("Se richiesto, tocca i kg e premi il tasto entro 15 secondi.")
+                }
+                .font(.caption2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             }
             coachControls
         }
