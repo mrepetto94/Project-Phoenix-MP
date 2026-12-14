@@ -25,6 +25,64 @@ private final class Session: ObservableObject {
     private var previousKG: Int?
     private var previousTrial = false
 
+    // Crown edits are proposals. The snapshot and the chosen pair must
+    // still match at the explicit tap, including equal-load mode changes.
+    @Published private(set) var editingMode = false
+    @Published private(set) var modeSelection: Double?
+    private var previousMode: String?
+    var selectedMode: String? {
+        guard let index = modeSelection.map({ Int($0.rounded()) }),
+              P1Wire.modes.indices.contains(index) else { return radio.mode }
+        return P1Wire.modes[index]
+    }
+    var changedMode: Bool { selectedMode != radio.mode }
+    var selectedKG: Int? {
+        if changedMode { return selectedMode.flatMap { P1Wire.presetKG(forMode: $0) } }
+        return choice.map { Int($0.rounded()) } ?? radio.kg
+    }
+    private func cancelEdit() {
+        choice = nil
+        editingMode = false
+        modeSelection = nil
+        pressing = false
+    }
+    func toggleMode() {
+        guard validContext(epoch), !pressing, radio.canConfigure,
+              let current = radio.mode, P1Wire.modes.contains(current) else { return }
+        epoch &+= 1
+        if editingMode {
+            cancelEdit()
+        } else {
+            choice = nil
+            editingMode = true
+        }
+    }
+    func rotate(_ newValue: Double, modeField: Bool, version: Int) {
+        guard validContext(version), !pressing, radio.canConfigure,
+              editingMode == modeField, newValue.isFinite else { return }
+        if modeField {
+            guard (0...Double(P1Wire.modes.count - 1)).contains(newValue) else { return }
+            modeSelection = newValue
+        } else {
+            guard radio.trialVerified, radio.mode == "Standard", diary.next?.kg == nil,
+                  (2...75).contains(newValue) else { return }
+            choice = newValue
+        }
+    }
+    func mayChangeMode(_ key: String, kg: Int, version: Int) -> Bool {
+        guard validContext(version), editingMode, changedMode, !pressing,
+              selectedMode == key, P1Wire.presetKG(forMode: key) == kg,
+              radio.canConfigure(kg: kg, mode: key) else { return false }
+        // Changing back to Standard prepares the low-load Stop check.
+        return key == "Standard" || diary.next?.kg == nil || diary.next?.kg == kg
+    }
+    func changeMode(_ key: String, kg: Int, version: Int) {
+        guard mayChangeMode(key, kg: kg, version: version) else { return }
+        epoch &+= 1
+        cancelEdit()
+        _ = radio.configure(kg: kg, mode: key)
+    }
+
     init() {
         let book = P1WatchDiary()
         diary = book
@@ -42,8 +100,7 @@ private final class Session: ObservableObject {
     func phase(_ phase: ScenePhase) {
         epoch &+= 1
         active = phase == .active
-        choice = nil
-        pressing = false
+        cancelEdit()
         guard active else {
             if phase == .background { radio.disconnect() } else { radio.suspendIntents() }
             return
@@ -61,10 +118,10 @@ private final class Session: ObservableObject {
 
     private func radioChanged() {
         epoch &+= 1
-        if previousKG != radio.kg || !radio.canStart {
-            choice = nil
-            pressing = false
+        if previousKG != radio.kg || previousMode != radio.mode || !radio.canConfigure {
+            cancelEdit()
         }
+        previousMode = radio.mode
         previousKG = radio.kg
         if active && !previousTrial && radio.trialRunning { WKInterfaceDevice.current().play(.click) }
         previousTrial = radio.trialRunning
@@ -72,14 +129,15 @@ private final class Session: ObservableObject {
     }
 
     private func validContext(_ version: Int) -> Bool {
-        version == epoch && active && !saveFailed && !diary.storageUnavailable &&
+        version == epoch && active && radio.idle && !radio.running && !radio.canStop && !radio.settling && !saveFailed && !diary.storageUnavailable &&
             (diary.restEnd.map { $0 <= Date() } ?? true) && radio.completed == nil &&
             !radio.uncertain && diary.next?.bodyweight != true && !diary.finished && manual == nil &&
             (diary.next?.kg.map { (2...10).contains($0) } ?? true)
     }
 
     func configure(_ kg: Int, version: Int) {
-        guard validContext(version), radio.canConfigure else { return }
+        guard validContext(version), !editingMode, !pressing, radio.mode == "Standard",
+              radio.canConfigure(kg: kg, mode: "Standard"), (2...10).contains(kg) else { return }
         if radio.trialVerified {
             let selected = diary.next?.kg ?? choice.map { Int($0.rounded()) }
             guard selected == kg else { return }
@@ -88,7 +146,8 @@ private final class Session: ObservableObject {
     }
 
     func start(_ kg: Int, trial: Bool, version: Int) {
-        guard validContext(version), radio.kg == kg,
+        guard validContext(version), !editingMode, radio.mode == "Standard",
+              (2...10).contains(kg), radio.kg == kg, trial ? radio.canTrial : radio.canStart,
               choice.map({ Int($0.rounded()) == kg }) ?? true,
               trial ? kg == 2 : (diary.next?.kg ?? kg) == kg else { return }
         _ = radio.start(kg: kg, trial: trial)
@@ -103,11 +162,17 @@ private final class Session: ObservableObject {
         }
         if let id { radio.consume(id: id) }
         manual = nil
-        choice = nil
+        cancelEdit()
         saveFailed = false
         if diary.finished || diary.next?.bodyweight == true { radio.disconnect() }
         WKInterfaceDevice.current().play(.success)
         coach.refresh()
+    }
+
+    func abandonEdits() {
+        epoch &+= 1
+        cancelEdit()
+        radio.suspendIntents()
     }
 
     func update(_ success: Bool, upload: Bool = false) {
@@ -126,27 +191,26 @@ private struct P1Wrist: View {
     @State private var finish = false
     @State private var free = false
 
+    @State private var options = false
+
+    private var series: String {
+        if book.count > 0 { return "Serie \(min(book.index + 1, book.count))/\(book.count)" }
+        return "Serie \(book.index + 1)"
+    }
+    private var exercise: String { book.next?.exercise ?? "Serie libera" }
+    private var menuAvailable: Bool {
+        !radio.busy && !radio.running && !radio.canStop && !radio.uncertain && !radio.settling &&
+            radio.completed == nil && session.manual == nil && !radio.connecting
+    }
+
     var body: some View {
         Group {
-            if radio.canStop {
-                VStack(spacing: 4) {
-                    Button("Stop", role: .destructive) { radio.stop() }
-                        .buttonStyle(.borderedProminent).tint(.red).font(.title2.bold())
-                    if radio.trialRunning { Text("Premi Stop ora").bold() }
-                    else if radio.running { Reading(value: radio.reps, unit: "rip.") }
-                    else { Waiting("Conferma P1 Max") }
-                    if let kg = radio.kg { Text("\(kg) kg/cavo").font(.footnote) }
-                }
+            if radio.canStop || radio.running {
+                effort
             } else if radio.uncertain {
                 VStack {
                     Text("Verifica lo Stop sulla P1 Max").bold()
                     Button("È ferma") { radio.clearUncertainty() }
-                }
-            } else if radio.running {
-                VStack {
-                    Text("Stop sulla P1 Max").bold().foregroundStyle(.orange)
-                    Reading(value: radio.reps, unit: "rip.")
-                    if let kg = radio.kg { Text("\(kg) kg/cavo").font(.footnote) }
                 }
             } else if radio.settling || radio.busy {
                 Waiting(radio.settling ? "Conteggio finale" : "Conferma P1 Max")
@@ -161,40 +225,21 @@ private struct P1Wrist: View {
                     Waiting("Cerco P1 Max")
                     Button("Annulla") { radio.disconnect() }
                 }
+            } else if session.saveFailed {
+                Button("Riprova salvataggio") { session.update(book.refreshDay()) }
+            } else if book.finished {
+                P1Dial(series: "Fine", title: "Completato", value: String(book.index),
+                       detail: "Serie salvate", action: .button("Opzioni", "ellipsis"), perform: openOptions)
+            } else if let end = book.restEnd, end > Date() {
+                rest(end)
+            } else if !radio.connected {
+                entry
+            } else if radio.idle {
+                setup
             } else {
-                ScrollView {
-                    VStack(spacing: 6) {
-                        if session.saveFailed { Text("Salvataggio fallito").foregroundStyle(.orange) }
-                        if book.finished {
-                            Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(.mint)
-                            Text("Completato").font(.headline)
-                            Text("\(book.index) serie salvate").font(.footnote)
-                        } else if let end = book.restEnd, end > Date() {
-                            Rest(end: end) { session.update(book.skipRest()) }
-                            heading
-                        } else {
-                            heading
-                            training
-                        }
-                        if radio.connected {
-                            Button("Disconnetti") { radio.disconnect() }
-                        }
-                        if !radio.connected {
-                            if book.finished || (book.plan != nil && book.index == 0) {
-                                Button("Serie libera") { free = true }
-                                    .confirmationDialog("Passa alla serie libera?", isPresented: $free) {
-                                        Button("Serie libera") { session.update(book.startFree()) }
-                                    }
-                            }
-                            if book.index > 0 && !book.finished {
-                                Button("Termina") { finish = true }
-                                    .confirmationDialog("Chiudi l’allenamento?", isPresented: $finish) {
-                                        Button("Termina e salva") { session.update(book.finish(), upload: true) }
-                                    }
-                            }
-                        }
-                        coachControls
-                    }
+                VStack {
+                    Waiting("Lettura P1 Max")
+                    Button("Disconnetti") { radio.disconnect() }
                 }
             }
         }
@@ -203,70 +248,187 @@ private struct P1Wrist: View {
         .multilineTextAlignment(.center)
         .minimumScaleFactor(0.78)
         .onChange(of: phase, initial: true) { _, current in session.phase(current) }
-    }
-
-    @ViewBuilder private var heading: some View {
-        if let target = book.next {
-            Text("\(target.warmup ? "Riscaldamento" : "Serie") \(book.index + 1)/\(book.count)")
-                .font(.caption2).foregroundStyle(.mint)
-            Text(verbatim: target.exercise).font(.headline).lineLimit(2)
-            let goals = [target.bodyweight ? "Corpo libero" : target.kg.map { "\($0) kg/cavo" },
-                         target.reps.map { "\($0) rip." }, target.rir.map { "RIR " + $0 }].compactMap { $0 }
-            if !goals.isEmpty {
-                Text(verbatim: goals.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
-            }
-            if !target.setup.isEmpty { Text(verbatim: target.setup).font(.caption2) }
-        } else {
-            Text("Serie libera · \(book.index + 1)").font(.headline)
+        .onChange(of: menuAvailable) { _, allowed in if !allowed { options = false } }
+        .sheet(isPresented: $options) {
+            ScrollView { controls }
+                .privacySensitive()
         }
     }
 
-    @ViewBuilder private var training: some View {
+    private var entry: some View {
+        let manual = book.next?.bodyweight == true
+        let target = book.next?.kg
+        let reps = book.next?.reps
+        let big = manual ? reps.map(String.init) : target.map(String.init)
+        let note = manual ? "Corpo libero" : target == nil ? "Standard" : "kg/cavo previsti"
+        return P1Dial(series: series, title: exercise, value: big ?? "P1",
+                      detail: radio.failed ? "P1 Max non trovata" : note,
+                      action: manual ? .button("Segna serie", "checkmark") :
+                        .button(radio.failed ? "Riprova" : "Connetti P1 Max", "antenna.radiowaves.left.and.right"),
+                      menu: openOptions) {
+            guard session.active, menuAvailable, !options else { return }
+            if manual { session.manual = Date() } else { radio.connect() }
+        }
+    }
+
+    private var effort: some View {
+        let count = radio.reps
+        let target = book.next?.reps
+        let trial = radio.trialRunning
+        let title = trial ? "Premi Stop ora" : (radio.running ? exercise : "Conferma P1 Max")
+        let kg = radio.kg.map { "\($0) kg/cavo" } ?? "Attendo la P1 Max"
+        let fraction = target.flatMap { goal in count.map { Double($0) / Double(goal) } }
+        return P1Dial(series: series, title: title, value: trial ? "2" : count.map(String.init) ?? "–",
+                      suffix: trial ? "" : target.map { "/\($0)" } ?? "",
+                      detail: trial ? "kg/cavo" : kg, fraction: trial ? nil : fraction,
+                      action: radio.canStop ? .stop : .hint("Stop sulla P1 Max")) {
+            if radio.canStop { radio.stop() }
+        }
+    }
+
+    private func rest(_ end: Date) -> some View {
+        let total = max(1, end.timeIntervalSince1970 - Double(book.last?.endedAtMs ?? 0) / 1000)
+        let subtitle = "Poi " + exercise + (book.next?.reps.map { " × \($0)" } ?? "")
+        return TimelineView(.periodic(from: .now, by: 1)) { context in
+            let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
+            P1Dial(series: "Serie \(book.index)", title: "Recupero",
+                   value: String(format: "%d:%02d", remaining / 60, remaining % 60),
+                   detail: subtitle, fraction: Double(remaining) / total,
+                   action: .skip, menu: openOptions) {
+                if book.restEnd == end { session.update(book.skipRest()) }
+            }
+        }.task(id: end) {
+            do { try await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow))) }
+            catch { return }
+            if !Task.isCancelled && book.restEnd == end { session.update(book.skipRest()) }
+        }
+    }
+
+    private func crownInput(_ stamp: Int) -> P1Dial.Crown? {
+        guard session.active, radio.canConfigure, menuAvailable, !options else { return nil }
+        if session.editingMode {
+            let index = P1Wire.modes.firstIndex(of: radio.mode ?? "") ?? 0
+            return .init(value: session.modeSelection ?? Double(index), range: 0...(P1Wire.modes.count - 1),
+                         forMode: true) { session.rotate($0, modeField: true, version: stamp) }
+        }
+        guard radio.trialVerified, radio.mode == "Standard", book.next?.kg == nil, let kg = radio.kg else {
+            return nil
+        }
+        return .init(value: session.choice ?? Double(kg), range: 2...75, forMode: false) {
+            session.rotate($0, modeField: false, version: stamp)
+        }
+    }
+
+    private var setup: some View {
         let stamp = session.epoch
-        if !radio.connected {
-            if book.next?.bodyweight != true {
-                if radio.failed { Text("P1 Max non disponibile. Scollega le altre app.").font(.footnote) }
-                Button("Connetti P1 Max") { radio.connect() }
-                    .buttonStyle(.borderedProminent).tint(.blue)
-            }
-            Button("Segna serie") { session.manual = Date() }
-        } else if !radio.idle {
-            Waiting("Lettura P1 Max")
-        } else if book.next?.kg.map({ !(2...10).contains($0) }) == true ||
-                    radio.mode != "Standard" || !(2...10).contains(radio.kg ?? 0) {
-            Reading(value: radio.kg, unit: "kg/cavo")
-            Text("Regola e avvia sulla P1 Max").font(.footnote).foregroundStyle(.mint)
-        } else if !radio.trialVerified {
-            Text("Verifica Stop · 2 kg/cavo").bold()
-            if radio.canTrial {
-                Text("Stop fisico a portata di mano").font(.caption2)
-                hold(2, trial: true)
-            } else if radio.canConfigure {
-                Button("Imposta 2 kg/cavo") { session.configure(2, version: stamp) }
-            }
-        } else if let kg = radio.kg {
-            if book.next?.kg != nil {
-                Reading(value: kg, unit: "kg/cavo")
+        let mode = session.selectedMode ?? ""
+        let measured = radio.kg
+        let target = book.next?.kg
+        let planned = target.map { (2...10).contains($0) } ?? true
+        let selected = session.selectedKG
+        let changing = session.changedMode
+        let trial = mode == "Standard" && !radio.trialVerified
+        let adjustable = radio.canConfigure && planned && session.active
+        let shown = selected.map(String.init) ?? "–"
+        let manual = P1Dial.Action.hint("Avvia sulla P1 Max")
+        let confirm = P1Dial.Action.button("Imposta", "checkmark")
+        let unit = mode == "Speed" || mode == "Chain" ? "kg max/cavo" : "kg/cavo"
+        var detail = unit + (book.next.map { " · " + $0.exercise } ?? "")
+        var action: P1Dial.Action = manual
+        var send: () -> Void = {}
+        if !planned {
+            if measured != target { action = .hint("Imposta \(target ?? 0) sulla P1") }
+        } else if changing, let kg = selected {
+            detail = unit + " proposti"
+            if session.mayChangeMode(mode, kg: kg, version: stamp) {
+                action = confirm
+                send = { session.changeMode(mode, kg: kg, version: stamp) }
             } else {
-                CrownReading(choice: $session.choice, measured: kg, bounds: 2...10, unit: "kg/cavo",
-                             label: "Chilogrammi per cavo", editable: radio.canConfigure && session.active,
-                             frozen: session.pressing)
+                detail = "Obiettivo \(target.map(String.init) ?? "–") kg/cavo"
+                action = .button("Annulla", "xmark")
+                send = session.toggleMode
             }
-            let chosen = book.next?.kg ?? session.choice.map { Int($0.rounded()) } ?? kg
-            if chosen != kg {
-                Button("Imposta \(chosen) kg/cavo") { session.configure(chosen, version: stamp) }
-                    .disabled(!radio.canConfigure)
-            } else if radio.canStart {
-                hold(kg, trial: false)
+        } else if session.editingMode {
+            detail = "Ruota la Crown"
+            action = .button("Fine", "checkmark")
+            send = session.toggleMode
+        } else if !radio.canConfigure {
+            if measured == nil { action = .hint("Verifica sulla P1") }
+            else if measured != target && target != nil { action = .hint("Regola sulla P1 Max") }
+        } else if mode != "Standard" {
+            if let target, target != measured { action = .hint("Regola sulla P1 Max") }
+        } else if trial {
+            if radio.canTrial {
+                detail = "2 kg/cavo · Prova Stop"
+                action = .hold(2)
+                send = { session.start(2, trial: true, version: stamp) }
+            } else if radio.canConfigure(kg: 2, mode: mode) {
+                detail = "kg/cavo · Prova Stop"
+                action = .button("Imposta 2 kg", "checkmark")
+                send = { session.configure(2, version: stamp) }
             }
+        } else if let kg = target ?? selected, kg != measured {
+            if target == nil { detail = "kg/cavo proposti" }
+            if radio.canConfigure(kg: kg, mode: mode) {
+                action = .button(target == nil ? "Imposta" : "Imposta \(kg) kg", "checkmark")
+                send = { session.configure(kg, version: stamp) }
+            } else {
+                action = .hint("Imposta sulla P1 Max")
+            }
+        } else if let kg = measured, radio.canStart {
+            action = .hold(kg)
+            send = { session.start(kg, trial: false, version: stamp) }
         }
+        let progress = selected.map { Double($0) / 75.0 }
+        var dial = P1Dial(series: series, title: modeTitle(mode), value: shown,
+                          detail: detail, fraction: progress, action: action, perform: send)
+        dial.version = stamp
+        dial.menu = openOptions
+        if adjustable {
+            dial.mode = { session.toggleMode() }
+            dial.crown = crownInput(stamp)
+        }
+        if session.editingMode { dial.weight = { session.toggleMode() } }
+        dial.pressing = $session.pressing
+        return dial
     }
 
-    private func hold(_ kg: Int, trial: Bool) -> some View {
-        let stamp = session.epoch
-        return HoldToStart(kg: kg, pressing: $session.pressing) {
-            session.start(kg, trial: trial, version: stamp)
-        }.id(stamp).disabled(!session.active || session.saveFailed)
+    private func openOptions() {
+        guard session.active, menuAvailable, !session.pressing else { return }
+        session.abandonEdits()
+        options = true
+    }
+
+    @ViewBuilder private var controls: some View {
+        VStack(spacing: 6) {
+            Text(verbatim: exercise).font(.headline)
+            if let target = book.next {
+                let items = [target.kg.map { "\($0) kg/cavo" }, target.reps.map { "\($0) rip." },
+                             target.rir.map { "RIR " + $0 }].compactMap { $0 }
+                if !items.isEmpty { Text(verbatim: items.joined(separator: " · ")).font(.footnote) }
+                if !target.setup.isEmpty { Text(verbatim: target.setup).font(.caption2) }
+            }
+            if radio.connected {
+                Button("Disconnetti") { options = false; radio.disconnect() }
+            } else {
+                if !book.finished {
+                    Button("Segna serie") { options = false; session.manual = Date() }
+                }
+                if book.finished || (book.plan != nil && book.index == 0) {
+                    Button("Serie libera") { free = true }
+                        .confirmationDialog("Passa alla serie libera?", isPresented: $free) {
+                            Button("Serie libera") { options = false; session.update(book.startFree()) }
+                        }
+                }
+                if book.index > 0 && !book.finished {
+                    Button("Termina") { finish = true }
+                        .confirmationDialog("Chiudi l’allenamento?", isPresented: $finish) {
+                            Button("Termina e salva") { options = false; session.update(book.finish(), upload: true) }
+                        }
+                }
+            }
+            coachControls
+        }
     }
 
     private var coachTitle: String {
@@ -291,20 +453,13 @@ private struct P1Wrist: View {
     }
 }
 
-private struct Rest: View {
-    let end: Date
-    let done: () -> Void
-    var body: some View {
-        VStack(spacing: 2) {
-            Text("Recupero").foregroundStyle(.mint)
-            Text(end, style: .timer).font(.largeTitle.bold()).monospacedDigit()
-            Button("Salta", action: done)
-        }
-        .task(id: end) {
-            do { try await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow))) }
-            catch { return }
-            if !Task.isCancelled { done() }
-        }
+private func modeTitle(_ key: String) -> String {
+    switch key {
+    case "Standard": return "Standard"
+    case "Eccentric": return "Eccentrica"
+    case "Chain": return "Catena"
+    case "Speed": return "Velocità"
+    default: return "P1 Max"
     }
 }
 
@@ -330,11 +485,11 @@ private struct Rest: View {
                 CrownReading(choice: $weight, measured: sample?.kg, bounds: 1...75,
                              unit: "kg/cavo", label: "Peso per cavo", editable: true)
                 if sample?.mode == nil {
-                    Button(mode) { chooseMode = true }
-                    .font(.caption2).buttonStyle(.plain).foregroundStyle(.mint)
+                    Button(modeTitle(mode)) { chooseMode = true }
+                    .font(.caption2).buttonStyle(.plain).foregroundStyle(.orange)
                     .confirmationDialog("Modalità", isPresented: $chooseMode) {
-                        ForEach(["Standard", "Eccentric", "Chain", "Speed"], id: \.self) { value in
-                            Button(value) { mode = value }
+                        ForEach(P1Wire.modes, id: \.self) { value in
+                            Button(modeTitle(value)) { mode = value }
                         }
                     }
                 }
@@ -388,36 +543,6 @@ private struct Waiting: View {
     }
 }
 
-// Same deliberate confirmation for a check and for a working set. The
-// enclosing view is keyed by the live authorization token. A changed reading
-// drops an in-flight gesture, and the link rechecks permission on completion.
-private struct HoldToStart: View {
-    let kg: Int
-    @Binding var pressing: Bool
-    let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let duration = 1.2
-
-    var body: some View {
-        Text("Tieni per avviare · \(kg) kg/cavo")
-            .font(.callout.bold()).lineLimit(2)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background {
-                Capsule().fill(.mint.opacity(0.20))
-                Capsule().fill(.mint.opacity(0.40))
-                    .scaleEffect(x: pressing ? 1 : 0, anchor: .leading)
-                    .animation(pressing && !reduceMotion ? .linear(duration: duration) : nil, value: pressing)
-            }
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Tieni premuto per confermare il peso e avviare.")
-            .onLongPressGesture(minimumDuration: duration, maximumDistance: 16) {
-                action()
-            } onPressingChanged: { pressing = $0 }
-    }
-}
-
 private struct Reading: View {
     let value: Int?
     let unit: String
@@ -427,7 +552,7 @@ private struct Reading: View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(verbatim: value.map { String($0) } ?? "–")
                 .font(.largeTitle.bold()).monospacedDigit()
-                .foregroundStyle(edited ? Color.mint : Color.primary)
+                .foregroundStyle(edited ? Color.orange : Color.primary)
             Text(verbatim: unit).font(.footnote).foregroundStyle(.secondary)
         }
         .lineLimit(1)
@@ -457,7 +582,7 @@ private struct CrownReading: View {
             Reading(value: value, unit: unit, edited: value != measured)
             if editable {
                 Image(systemName: "digitalcrown.horizontal.arrow.clockwise")
-                    .font(.footnote).foregroundStyle(.mint)
+                    .font(.footnote).foregroundStyle(.orange)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44)

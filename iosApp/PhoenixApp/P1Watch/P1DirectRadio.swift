@@ -96,9 +96,13 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
         publish()
     }
 
+    func canConfigure(kg: Int, mode: String) -> Bool {
+        !closing && engine.canConfigure(kg: kg, mode: mode, at: now)
+    }
+
     @discardableResult
-    func configure(kg: Int) -> Bool {
-        guard !closing, engine.configure(kg: kg, at: now) else { return false }
+    func configure(kg: Int, mode: String = "Standard") -> Bool {
+        guard !closing, engine.configure(kg: kg, mode: mode, at: now) else { return false }
         pump()
         return true
     }

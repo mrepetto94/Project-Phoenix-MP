@@ -29,9 +29,9 @@ let stop = wire("f508000502eee2fa")
 let idle = wire("f529000904020206060000005000500031003100830085000000000000000000000000000081f00ffa")
 let ten = wire("f5280009040404060600000064006400310031000000000000000000000000000000000000695bfa")
 func sample(_ kg: Int, _ phase: UInt8 = 2, _ a: Int = 0, _ b: Int = 0,
-            other: Int? = nil, mode: UInt8 = 6, lastLoad: Int = 49) -> Data {
+            other: Int? = nil, mode: UInt8 = 6, lastLoad: Int = 49, firstMode: UInt8 = 6) -> Data {
     var payload = [UInt8](repeating: 0, count: 34)
-    payload.replaceSubrange(0..<6, with: [9,4,phase,phase,6,mode])
+    payload.replaceSubrange(0..<6, with: [9,4,phase,phase,firstMode,mode])
     for (index, word) in [kg * 10, (other ?? kg) * 10, 49, lastLoad, a, b].enumerated() {
         payload[8 + index*2] = UInt8(word >> 8)
         payload[9 + index*2] = UInt8(word & 255)
@@ -82,6 +82,124 @@ struct Rig {
         verify(radio.trialVerified && radio.completed == nil, "trial verification")
     }
 }
+func configAck(_ mode: UInt8, _ result: UInt8 = 0) -> Data {
+    P1Wire.frame([0xd0,5,mode,result])
+}
+let eccentric = sample(10, mode: 8, firstMode: 8)
+let chain = sample(15, mode: 10, firstMode: 10)
+let speed = sample(20, mode: 13, firstMode: 13)
+let modes: [(String,Int,UInt8,Data,Data)] = [
+    ("Standard",2,6,wire("f50a0005060014364bfa"),sample(2)),
+    ("Eccentric",10,8,wire("f50a000508006405b4fa"),eccentric),
+    ("Chain",15,10,wire("f50a00050a00969965fa"),chain),
+    ("Speed",20,13,wire("f50a00050d00c8be12fa"),speed)
+]
+verify(P1Wire.modes == modes.map { $0.0 } && P1Wire.presetKG(forMode: "auto") == nil, "mode list")
+for (mode,kg,code,expected,reply) in modes {
+    verify(P1Wire.presetKG(forMode: mode) == kg, "preset mismatch")
+    var x = Rig()
+    let origin = mode == "Standard" ? speed : sample(10)
+    x.begin(origin)
+    for value in -1...76 {
+        let allowed = value == kg
+        verify(x.radio.canConfigure(kg:value, mode:mode, at:x.time+6) == allowed, "invalid preset")
+    }
+    verify(!x.radio.configure(kg:kg, mode:"Unknown", at:x.time+7), "unknown mode")
+    verify(x.radio.configure(kg:kg, mode:mode, at:x.time+8), "mode request")
+    x.send(poll, then:origin)
+    x.send(expected, then:configAck(code))
+    verify(x.radio.busy && !x.radio.canStart(at:x.time+6), "ACK alone committed")
+    x.send(poll, then:origin)
+    verify(x.radio.busy, "unchanged reading accepted")
+    x.send(poll, then:reply)
+    verify(x.radio.busy, "one sample confirmed")
+    x.send(poll, then:reply)
+    verify(!x.radio.busy && x.radio.mode == mode && x.radio.kg == kg, "mode confirmation")
+    verify(!x.radio.configure(kg:kg, mode:mode, at:x.time+8), "unchanged mode written")
+    verify(!x.radio.trialVerified && !x.radio.canStart(at:x.time+8), "mode granted start")
+    verify(x.radio.canTrial(at:x.time+8) == (mode == "Standard"), "mode trial restrictions")
+    verify(!x.radio.start(kg:kg, trial:false, at:x.time+8), "unverified start")
+    x.send(poll, then:reply)
+}
+do {
+    var x = Rig()
+    x.arm()
+    verify(x.radio.configure(kg:10, mode:"Eccentric", at:x.time+8), "armed preset")
+    x.send(poll, then:sample(2))
+    x.send(modes[1].3, then:configAck(8))
+    x.send(poll, then:eccentric)
+    x.send(poll, then:eccentric)
+    verify(!x.radio.trialVerified && !x.radio.canStart(at:x.time+8), "arm survived mode switch")
+    x.send(poll, then:sample(2))
+    x.send(poll, then:sample(2))
+    verify(x.radio.canTrial(at:x.time+8) && !x.radio.canStart(at:x.time+8), "proof revived")
+}
+for changed in [sample(10,mode:8),sample(10,other:9),sample(10,4),sample(10,lastLoad:52),eccentric] {
+    var x = Rig()
+    x.begin(sample(10))
+    verify(x.radio.configure(kg:15,mode:"Chain",at:x.time+6), "change while queued")
+    x.send(poll, then:changed)
+    x.send(poll, then:sample(10))
+    verify(!x.radio.busy, "changed baseline replay")
+}
+do {
+    var x = Rig()
+    x.begin(eccentric)
+    verify(x.radio.configure(kg:15,mode:"Chain",at:x.time+6), "intent")
+    x.send(poll, then:eccentric)
+    x.radio.cancelIntent()
+    x.send(poll, then:eccentric)
+    verify(!x.radio.busy && x.radio.mode == "Eccentric", "suspended intent")
+}
+do {
+    var x = Rig()
+    x.begin(sample(10))
+    verify(x.radio.configure(kg:10, mode:"Eccentric", at:x.time+6), "equal kg transition")
+    x.send(poll, then:sample(10))
+    x.send(modes[1].3, then:configAck(6))
+    x.radio.receive(eccentric, at:x.time+8)
+    verify(x.radio.next(at:x.time+910,writable:true) == nil && x.radio.failed, "wrong mode ACK")
+}
+do {
+    var x = Rig()
+    x.begin(chain)
+    verify(x.radio.configure(kg:20, mode:"Speed", at:x.time+6), "second mode")
+    x.send(poll, then:chain)
+    x.send(modes[3].3, then:configAck(13,1))
+    verify(x.radio.failed && !x.radio.trialVerified, "negative status")
+}
+do {
+    var x = Rig()
+    x.arm()
+    x.send(poll, then:eccentric)
+    x.send(poll, then:sample(2))
+    x.send(poll, then:sample(2))
+    verify(x.radio.canTrial(at:x.time+6) && !x.radio.canStart(at:x.time+6), "panel change kept trial")
+}
+do {
+    var x = Rig()
+    x.begin(chain)
+    verify(!x.radio.configure(kg:8,mode:"Standard",at:x.time+6), "unsupported return to Standard")
+    verify(!x.radio.configure(kg:10,mode:"Eccentric",at:x.time+1400), "stale mode change")
+}
+for bad in [sample(10,mode:8),sample(10,other:9,mode:8,firstMode:8),sample(10,4),chain] {
+    var x = Rig()
+    x.begin(sample(10))
+    verify(x.radio.configure(kg:10, mode:"Eccentric", at:x.time+6), "equal kg transition")
+    x.send(poll, then:sample(10))
+    x.send(modes[1].3, then:configAck(8))
+    x.send(poll, then:bad)
+    verify(x.radio.failed && !x.radio.trialVerified, "ambiguous telemetry")
+}
+do {
+    var x = Rig()
+    x.begin(sample(10))
+    verify(x.radio.configure(kg:10,mode:"Eccentric",at:x.time+6), "unchanged kg")
+    x.send(poll,then:sample(10))
+    x.send(modes[1].3,then:configAck(8))
+    for _ in 0..<8 { x.send(poll,then:sample(10)) }
+    verify(x.radio.next(at:x.time+101,writable:true) == nil && x.radio.failed, "same kg wrong mode")
+}
 do {
     var x = Rig()
     x.begin(idle)
@@ -126,7 +244,7 @@ do {
     verify(!x.radio.configure(kg: 1, at: x.time+6), "below minimum")
     verify(x.radio.configure(kg: 8, at: x.time+6), "load request")
     x.send(poll, then: sample(2))
-    x.send(wire("f50a00050600501d44fa"))
+    x.send(wire("f50a00050600501d44fa"), then: configAck(6))
     x.send(poll, then: sample(8))
     x.send(poll, then: sample(8))
     verify(!x.radio.start(kg: 7, trial:false, at:x.time+7), "start wrong load")

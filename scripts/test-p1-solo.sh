@@ -5,7 +5,7 @@ set -euo pipefail
 src="$(cd "$(dirname "$0")/../iosApp/PhoenixApp/P1Watch" && pwd)"
 generate() {
     cat "$src/P1WatchDiary.swift"
-    awk '/^struct P1RadioSet: / {copy=1} copy {print} copy && /^}/ {exit}' "$src/P1RadioCodec.swift"
+    cat "$src/P1RadioCodec.swift"
     cat <<'SWIFT'
 
 // No UI or haptics are delivered during this test.
@@ -33,6 +33,7 @@ final class P1SoloCoach {
 final class P1DirectRadio {
     var onChange: (() -> Void)?
     var connected = false, connecting = false, uncertain = false, busy = false
+    var settling = false
     var canStop = false, running = false, trialRunning = false
     var canStart = false, trialVerified = false, canConfigure = false
     var canTrial: Bool { connected && !trialVerified && kg == 2 && !busy }
@@ -64,7 +65,16 @@ final class P1DirectRadio {
         onChange?()
         return true
     }
-    func configure(kg: Int) -> Bool { loads.append(kg); return true }
+    private(set) var settings: [String] = []
+    func canConfigure(kg: Int, mode: String) -> Bool {
+        canConfigure && idle && !uncertain && !settling && completed == nil &&
+            (mode == "Standard" ? (2...10).contains(kg) : P1Wire.presetKG(forMode: mode) == kg)
+    }
+    func configure(kg: Int, mode: String = "Standard") -> Bool {
+        loads.append(kg)
+        settings.append(mode)
+        return true
+    }
     func moving(trial: Bool = false) {
         queued = false
         running = true
@@ -336,6 +346,69 @@ private func exerciseSolo() throws {
         radio.reading(6)
         s.start(6, trial: false, version: s.epoch)
         check(radio.starts.count == 2 && radio.loads.isEmpty, "finished plan rearmed")
+    }
+    for (index,key) in P1Wire.modes.enumerated() where key != "Standard" {
+        let s = try offline()
+        let radio = s.radio
+        let kg = P1Wire.presetKG(forMode: key)!
+        radio.reading(10)
+        let oldStamp = s.epoch
+        s.toggleMode()
+        check(s.editingMode && s.selectedMode == "Standard", "mode focus")
+        s.rotate(Double(index), modeField: true, version: oldStamp)
+        check(!s.changedMode, "old crown field")
+        s.rotate(Double(index), modeField: true, version: s.epoch)
+        check(s.selectedKG == kg && s.changedMode && radio.loads.isEmpty, "Crown is preview only")
+        s.start(10, trial: false, version: s.epoch)
+        s.configure(kg, version: s.epoch)
+        s.changeMode(key, kg: kg+1, version: s.epoch)
+        s.changeMode(key, kg: kg, version: oldStamp)
+        s.changeMode("Standard", kg: 2, version: s.epoch)
+        check(radio.starts.isEmpty && radio.loads.isEmpty, "conflicting or stale gesture")
+        s.phase(.inactive)
+        s.changeMode(key, kg: kg, version: s.epoch)
+        s.phase(.active)
+        check(!s.editingMode && !s.changedMode && radio.loads.isEmpty, "wrist-down cancellation")
+        s.toggleMode()
+        s.rotate(Double(index), modeField: true, version: s.epoch)
+        radio.reading(8)
+        s.changeMode(key, kg: kg, version: s.epoch)
+        check(radio.loads.isEmpty && !s.editingMode, "machine load changed externally")
+        s.toggleMode()
+        s.rotate(Double(index), modeField: true, version: s.epoch)
+        let version = s.epoch
+        radio.settling = true
+        s.changeMode(key, kg: kg, version: version)
+        radio.settling = false
+        check(radio.loads.isEmpty, "unsettled")
+        s.changeMode(key, kg: kg, version: version)
+        s.changeMode(key, kg: kg, version: version)
+        check(radio.settings == [key] && radio.loads == [kg], "exactly one explicit mode change")
+        radio.mode = key
+        radio.reading(kg, armed: false)
+        s.start(kg, trial:false, version:s.epoch)
+        check(radio.starts.isEmpty, "manual start only")
+        s.toggleMode()
+        s.rotate(0, modeField: true, version: s.epoch)
+        s.changeMode("Standard", kg: 2, version: s.epoch)
+        check(radio.loads == [kg,2] && radio.starts.isEmpty, "return to Standard")
+    }
+    do {
+        let s = try offline([set("Squat", 8)])
+        s.radio.reading(8)
+        s.toggleMode()
+        s.rotate(1, modeField: true, version:s.epoch)
+        s.changeMode("Eccentric",kg:10,version:s.epoch)
+        check(s.radio.loads.isEmpty,"do not override today's 8 kg prescription")
+    }
+    do {
+        let s = try offline()
+        s.radio.reading(8)
+        s.rotate(75,modeField:false,version:s.epoch)
+        check(s.selectedKG == 75,"full range in preview")
+        s.configure(75, version:s.epoch)
+        s.start(75, trial:false, version:s.epoch)
+        check(s.radio.starts.isEmpty && s.radio.loads.isEmpty, "manual panel above 10")
     }
     print("OK (\(assertions) Watch Session checks, local journal, no phone or BLE)")
 }

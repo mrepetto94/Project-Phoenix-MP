@@ -60,6 +60,21 @@ enum P1Wire {
         packet.append(0xfa)
         return packet
     }
+    // Names must match the workout journal. Each non-Standard entry is
+    // the exact idle configuration seen in VT Fit and confirmed on the P1.
+    private static let presets: [(name: String, code: UInt8, kg: Int)] = [
+        ("Standard", 6, 2), ("Eccentric", 8, 10), ("Chain", 10, 15), ("Speed", 13, 20)
+    ]
+    static let modes = presets.map { $0.name }
+    static func presetKG(forMode mode: String) -> Int? {
+        presets.first { $0.name == mode }?.kg
+    }
+    fileprivate static func mode(_ code: UInt8) -> String? {
+        presets.first { $0.code == code }?.name
+    }
+    fileprivate static func code(_ mode: String) -> UInt8? {
+        presets.first { $0.name == mode }?.code
+    }
     static let info = frame([1])
     static let status = frame([9,2])
     static let poll = frame([9,4])
@@ -73,6 +88,27 @@ struct P1RadioSet: Equatable {
     let reps: Int?
     let mode: String?
     let endedAt: Date
+}
+
+// A recognized load is not necessarily writable or remotely startable.
+// Only these complete pairs may be endpoints of an idle configuration.
+private struct P1RadioSetting: Equatable {
+    let mode: String
+    let code: UInt8
+    let kg: Int
+
+    init?(mode: String, kg: Int) {
+        guard let code = P1Wire.code(mode),
+              (mode == "Standard" ? (2...10).contains(kg) : P1Wire.presetKG(forMode: mode) == kg) else { return nil }
+        self.mode = mode
+        self.code = code
+        self.kg = kg
+    }
+
+    var command: Data {
+        let load = kg * 10
+        return P1Wire.frame([5,code,UInt8(load >> 8),UInt8(truncatingIfNeeded: load)])
+    }
 }
 
 private struct P1RadioSample {
@@ -90,23 +126,19 @@ private struct P1RadioSample {
         }
         idle = packet[5] == 2 && packet[6] == 2 && word(15) == 49 && word(17) == 49
         moving = packet[5] == 4 && packet[6] == 4
-        switch packet[7] == packet[8] ? packet[7] : 0 {
-        case 6: mode = "Standard"
-        case 8: mode = "Eccentric"
-        case 10: mode = "Chain"
-        case 13: mode = "Speed"
-        default: mode = nil
-        }
+        mode = packet[7] == packet[8] ? P1Wire.mode(packet[7]) : nil
         let load = word(11)
         kg = mode != nil && load == word(13) && (10...750).contains(load) && load % 10 == 0 ? load / 10 : nil
         first = word(19)
         second = word(21)
     }
 
-    var standard: Int? {
-        guard mode == "Standard", let kg, (2...10).contains(kg) else { return nil }
-        return kg
+    var setting: P1RadioSetting? {
+        guard let mode, let kg else { return nil }
+        return P1RadioSetting(mode: mode, kg: kg)
     }
+
+    var standard: Int? { mode == "Standard" ? setting?.kg : nil }
 }
 
 private struct P1RadioEffort {
@@ -135,11 +167,11 @@ private struct P1RadioEffort {
 // All deadlines are absolute, in monotonic milliseconds including sleep.
 // Exactly one reader. Neither an ATT write nor a control ACK is a measurement.
 struct P1RadioEngine {
-    private enum Request { case info, status, poll, stop }
-    private enum Action { case configure(Int), start(trial: Bool) }
+    private enum Request { case info, status, poll, configure, stop }
+    private enum Action { case configure(P1RadioSetting), start(trial: Bool) }
     private struct Intent {
         let action: Action
-        let previous: Int
+        let previous: P1RadioSetting
         let deadline: Int64
         let requiredPoll: Int
     }
@@ -157,7 +189,8 @@ struct P1RadioEngine {
     private var blockedSince: Int64?
     private var polls = 0
     private var intent: Intent?
-    private var configuring: (kg: Int, deadline: Int64)?
+    private var configuring: (source: P1RadioSetting, target: P1RadioSetting, deadline: Int64)?
+    private var stableSetting = false
     private var run: Run?
     private var stopping = false
     private var stopDeadline: Int64 = 0
@@ -200,28 +233,41 @@ struct P1RadioEngine {
         guard let sampleTime, connected else { return false }
         return (0...1300).contains(now - sampleTime)
     }
-    private func ready(at now: Int64) -> Bool {
-        idle && fresh(at: now) && !busy && last?.standard != nil &&
-            effort == nil && completed == nil && !uncertain
+    func canConfigure(at now: Int64) -> Bool {
+        idle && stableSetting && fresh(at: now) && !busy && effort == nil && completed == nil && !uncertain
     }
-    func canStart(at now: Int64) -> Bool { ready(at: now) && trialVerified }
-    func canTrial(at now: Int64) -> Bool { ready(at: now) && !trialVerified && kg == 2 }
-    func canConfigure(at now: Int64) -> Bool { ready(at: now) && (trialVerified || (kg ?? 0) > 2) }
+
+    private func permits(_ target: P1RadioSetting, at now: Int64) -> Bool {
+        guard canConfigure(at: now), let previous = last?.setting, previous != target else { return false }
+        // Mode changes configure a preset, never resistance activation.
+        // Returning to Standard always uses the 2 kg trial weight.
+        if previous.mode != target.mode { return target.kg == P1Wire.presetKG(forMode: target.mode) }
+        return target.mode == "Standard" && (trialVerified || target.kg == 2)
+    }
+
+    func canConfigure(kg: Int, mode: String, at now: Int64) -> Bool {
+        guard let target = P1RadioSetting(mode: mode, kg: kg) else { return false }
+        return permits(target, at: now)
+    }
+
+    func canStart(at now: Int64) -> Bool { canConfigure(at: now) && last?.standard != nil && trialVerified }
+    func canTrial(at now: Int64) -> Bool { canConfigure(at: now) && last?.standard == 2 && !trialVerified }
 
     mutating func consume(id: UUID) {
         if id == completed?.id { completed = nil }
     }
     mutating func cancelIntent() { intent = nil }
 
-    mutating func configure(kg: Int, at now: Int64) -> Bool {
-        guard canConfigure(at: now), let previous = last?.standard, kg != previous,
-              (2...10).contains(kg), trialVerified || kg == 2 else { return false }
-        intent = Intent(action: .configure(kg), previous: previous, deadline: now + 1400, requiredPoll: polls + 1)
+    mutating func configure(kg: Int, mode: String = "Standard", at now: Int64) -> Bool {
+        guard let target = P1RadioSetting(mode: mode, kg: kg), permits(target, at: now),
+              let previous = last?.setting else { return false }
+        intent = Intent(action: .configure(target), previous: previous, deadline: now + 1400, requiredPoll: polls + 1)
         return true
     }
     mutating func start(kg: Int, trial: Bool, at now: Int64) -> Bool {
-        guard (trial ? canTrial(at: now) : canStart(at: now)), kg == last?.standard else { return false }
-        intent = Intent(action: .start(trial: trial), previous: kg, deadline: now + 1400, requiredPoll: polls + 1)
+        guard (trial ? canTrial(at: now) : canStart(at: now)), kg == last?.standard,
+              let previous = last?.setting else { return false }
+        intent = Intent(action: .start(trial: trial), previous: previous, deadline: now + 1400, requiredPoll: polls + 1)
         return true
     }
 
@@ -297,15 +343,20 @@ struct P1RadioEngine {
         writeAfter = now + 300
         if let action = intent, polls >= action.requiredPoll {
             intent = nil
-            if ready(at: now), action.previous == last?.standard {
+            if action.previous == last?.setting {
                 switch action.action {
-                case .configure(let kg):
-                    configuring = (kg, now + 2500)
+                case .configure(let target):
+                    guard permits(target, at: now) else { fail(at: now); return nil }
+                    if action.previous.mode != target.mode { trialVerified = false }
+                    configuring = (action.previous, target, now + 2500)
                     consecutiveIdle = 0
-                    return P1Wire.frame([5,6,0,UInt8(kg * 10)])
+                    stableSetting = false
+                    outstanding = .configure
+                    responseDeadline = now + 900
+                    return target.command
                 case .start(let trial):
-                    guard trial == !trialVerified else { fail(at: now); return nil }
-                    run = Run(kg: action.previous, trial: trial, deadline: now + (trial ? 10000 : 180000),
+                    guard (trial ? canTrial(at: now) : canStart(at: now)) else { fail(at: now); return nil }
+                    run = Run(kg: action.previous.kg, trial: trial, deadline: now + (trial ? 10000 : 180000),
                               confirmation: now + 2500)
                     consecutiveIdle = 0
                     return P1Wire.start
@@ -317,6 +368,7 @@ struct P1RadioEngine {
         case .info: responseDeadline = now + 5000; return P1Wire.info
         case .status: responseDeadline = now + 5000; return P1Wire.status
         case .poll: polls += 1; responseDeadline = now + 900; return P1Wire.poll
+        case .configure: fail(at: now); return nil // A configuration can never be replayed as a poll.
         case .stop: responseDeadline = now + 900; stopDeadline = responseDeadline; return P1Wire.stop
         }
     }
@@ -332,6 +384,13 @@ struct P1RadioEngine {
             query = .status
         case .status:
             guard packet.count == 15 && packet[3] == 9 && packet[4] == 2 else { return }
+            query = .poll
+        case .configure:
+            guard let configuring, packet.count == 10,
+                  packet[3...5].elementsEqual([0xd0,5,configuring.target.code]) else { return }
+            guard packet[6] == 0 else { fail(at: now); return }
+            // The acknowledgement identifies the mode only. Poll again for
+            // bilateral idle and the requested kg before leaving busy state.
             query = .poll
         case .stop:
             // Ignore every late reply until the matching Stop ACK. Idle has
@@ -352,13 +411,20 @@ struct P1RadioEngine {
     }
 
     private mutating func accept(_ sample: P1RadioSample, at now: Int64) {
+        let setting = sample.setting
+        stableSetting = sample.idle && consecutiveIdle > 0 && setting != nil && setting == last?.setting
+        if sample.standard == nil { trialVerified = false }
         last = sample
         sampleTime = now
         consecutiveIdle = sample.idle ? min(2, consecutiveIdle + 1) : 0
-        if let intent, !sample.idle || sample.standard != intent.previous { self.intent = nil }
+        if let intent, !sample.idle || setting != intent.previous { self.intent = nil }
         if let configuring {
-            if now >= configuring.deadline || !sample.idle { fail(at: now); return }
-            if sample.standard == configuring.kg { self.configuring = nil }
+            guard now < configuring.deadline, sample.idle,
+                  setting == configuring.source || setting == configuring.target else {
+                fail(at: now)
+                return
+            }
+            if stableSetting && setting == configuring.target { self.configuring = nil }
         }
         if let active = run {
             if stopping {
