@@ -1,0 +1,270 @@
+// !$*UTF8*$!
+{
+archiveVersion = 1;
+classes = {
+};
+objectVersion = 56;
+objects = {
+10000000000000000000000A = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "DialHost.swift";
+sourceTree = "<group>";
+};
+10000000000000000000000B = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "../../iosApp/PhoenixApp/P1Watch/P1Dial.swift";
+sourceTree = "<group>";
+};
+10000000000000000000000C = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "CrownUITests.swift";
+sourceTree = "<group>";
+};
+100000000000000000000065 = {
+isa = "PBXFileReference";
+explicitFileType = "wrapper.application";
+includeInIndex = 0;
+path = "Crown.app";
+sourceTree = "BUILT_PRODUCTS_DIR";
+};
+10000000000000000000006E = {
+isa = "PBXBuildFile";
+fileRef = "10000000000000000000000A";
+};
+10000000000000000000006F = {
+isa = "PBXBuildFile";
+fileRef = "10000000000000000000000B";
+};
+100000000000000000000066 = {
+isa = "PBXSourcesBuildPhase";
+buildActionMask = 2147483647;
+files = ("10000000000000000000006E","10000000000000000000006F",);
+runOnlyForDeploymentPostprocessing = 0;
+};
+100000000000000000000067 = {
+isa = "PBXFrameworksBuildPhase";
+buildActionMask = 2147483647;
+files = ();
+runOnlyForDeploymentPostprocessing = 0;
+};
+100000000000000000000068 = {
+isa = "PBXResourcesBuildPhase";
+buildActionMask = 2147483647;
+files = ();
+runOnlyForDeploymentPostprocessing = 0;
+};
+10000000000000000000006A = {
+isa = "XCBuildConfiguration";
+buildSettings = {
+GENERATE_INFOPLIST_FILE = "YES";
+PRODUCT_NAME = "$(TARGET_NAME)";
+MARKETING_VERSION = "1.0";
+CURRENT_PROJECT_VERSION = "1";
+SKIP_INSTALL = "YES";
+LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+PRODUCT_BUNDLE_IDENTIFIER = "local.p1.crowntest.watchkitapp";
+INFOPLIST_KEY_WKApplication = "YES";
+INFOPLIST_KEY_WKWatchOnly = "YES";
+INFOPLIST_KEY_WKSupportsRunningWithoutiOSApp = "YES";
+};
+name = "Debug";
+};
+10000000000000000000006B = {
+isa = "XCBuildConfiguration";
+buildSettings = {
+GENERATE_INFOPLIST_FILE = "YES";
+PRODUCT_NAME = "$(TARGET_NAME)";
+MARKETING_VERSION = "1.0";
+CURRENT_PROJECT_VERSION = "1";
+SKIP_INSTALL = "YES";
+LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+PRODUCT_BUNDLE_IDENTIFIER = "local.p1.crowntest.watchkitapp";
+INFOPLIST_KEY_WKApplication = "YES";
+INFOPLIST_KEY_WKWatchOnly = "YES";
+INFOPLIST_KEY_WKSupportsRunningWithoutiOSApp = "YES";
+};
+name = "Release";
+};
+100000000000000000000069 = {
+isa = "XCConfigurationList";
+buildConfigurations = ("10000000000000000000006A","10000000000000000000006B",);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = "Debug";
+};
+100000000000000000000064 = {
+isa = "PBXNativeTarget";
+buildConfigurationList = "100000000000000000000069";
+name = "Crown";
+dependencies = ();
+buildRules = ();
+buildPhases = ("100000000000000000000066","100000000000000000000067","100000000000000000000068",);
+productName = "Crown";
+productReference = "100000000000000000000065";
+productType = "com.apple.product-type.application";
+};
+10000000000000000000012C = {
+isa = "PBXContainerItemProxy";
+containerPortal = "100000000000000000000001";
+proxyType = 1;
+remoteGlobalIDString = "100000000000000000000064";
+remoteInfo = "Crown";
+};
+10000000000000000000012D = {
+isa = "PBXTargetDependency";
+target = "100000000000000000000064";
+targetProxy = "10000000000000000000012C";
+};
+1000000000000000000000C9 = {
+isa = "PBXFileReference";
+explicitFileType = "wrapper.cfbundle";
+includeInIndex = 0;
+path = "CrownUITests.xctest";
+sourceTree = "BUILT_PRODUCTS_DIR";
+};
+1000000000000000000000D2 = {
+isa = "PBXBuildFile";
+fileRef = "10000000000000000000000C";
+};
+1000000000000000000000CA = {
+isa = "PBXSourcesBuildPhase";
+buildActionMask = 2147483647;
+files = ("1000000000000000000000D2",);
+runOnlyForDeploymentPostprocessing = 0;
+};
+1000000000000000000000CB = {
+isa = "PBXFrameworksBuildPhase";
+buildActionMask = 2147483647;
+files = ();
+runOnlyForDeploymentPostprocessing = 0;
+};
+1000000000000000000000CC = {
+isa = "PBXResourcesBuildPhase";
+buildActionMask = 2147483647;
+files = ();
+runOnlyForDeploymentPostprocessing = 0;
+};
+1000000000000000000000CE = {
+isa = "XCBuildConfiguration";
+buildSettings = {
+GENERATE_INFOPLIST_FILE = "YES";
+PRODUCT_NAME = "$(TARGET_NAME)";
+MARKETING_VERSION = "1.0";
+CURRENT_PROJECT_VERSION = "1";
+SKIP_INSTALL = "YES";
+LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+PRODUCT_BUNDLE_IDENTIFIER = "local.p1.crowntest.ui";
+TEST_TARGET_NAME = "Crown";
+};
+name = "Debug";
+};
+1000000000000000000000CF = {
+isa = "XCBuildConfiguration";
+buildSettings = {
+GENERATE_INFOPLIST_FILE = "YES";
+PRODUCT_NAME = "$(TARGET_NAME)";
+MARKETING_VERSION = "1.0";
+CURRENT_PROJECT_VERSION = "1";
+SKIP_INSTALL = "YES";
+LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+PRODUCT_BUNDLE_IDENTIFIER = "local.p1.crowntest.ui";
+TEST_TARGET_NAME = "Crown";
+};
+name = "Release";
+};
+1000000000000000000000CD = {
+isa = "XCConfigurationList";
+buildConfigurations = ("1000000000000000000000CE","1000000000000000000000CF",);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = "Debug";
+};
+1000000000000000000000C8 = {
+isa = "PBXNativeTarget";
+buildConfigurationList = "1000000000000000000000CD";
+name = "CrownUITests";
+dependencies = ("10000000000000000000012D",);
+buildRules = ();
+buildPhases = ("1000000000000000000000CA","1000000000000000000000CB","1000000000000000000000CC",);
+productName = "CrownUITests";
+productReference = "1000000000000000000000C9";
+productType = "com.apple.product-type.bundle.ui-testing";
+};
+100000000000000000000014 = {
+isa = "PBXGroup";
+name = "Products";
+children = ("100000000000000000000065","1000000000000000000000C9",);
+sourceTree = "<group>";
+};
+100000000000000000000015 = {
+isa = "PBXGroup";
+children = ("10000000000000000000000A","10000000000000000000000B","10000000000000000000000C","100000000000000000000014",);
+sourceTree = "<group>";
+};
+100000000000000000000029 = {
+isa = "XCBuildConfiguration";
+buildSettings = {
+SDKROOT = "watchos";
+SUPPORTED_PLATFORMS = "watchsimulator watchos";
+TARGETED_DEVICE_FAMILY = "4";
+SWIFT_VERSION = "5.0";
+WATCHOS_DEPLOYMENT_TARGET = "10.0";
+ONLY_ACTIVE_ARCH = "YES";
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+CLANG_ENABLE_MODULES = "YES";
+CODE_SIGNING_ALLOWED = "NO";
+CODE_SIGNING_REQUIRED = "NO";
+};
+name = "Debug";
+};
+10000000000000000000002A = {
+isa = "XCBuildConfiguration";
+buildSettings = {
+SDKROOT = "watchos";
+SUPPORTED_PLATFORMS = "watchsimulator watchos";
+TARGETED_DEVICE_FAMILY = "4";
+SWIFT_VERSION = "5.0";
+WATCHOS_DEPLOYMENT_TARGET = "10.0";
+ONLY_ACTIVE_ARCH = "YES";
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+CLANG_ENABLE_MODULES = "YES";
+CODE_SIGNING_ALLOWED = "NO";
+CODE_SIGNING_REQUIRED = "NO";
+};
+name = "Release";
+};
+100000000000000000000028 = {
+isa = "XCConfigurationList";
+buildConfigurations = ("100000000000000000000029","10000000000000000000002A",);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = "Debug";
+};
+100000000000000000000001 = {
+isa = "PBXProject";
+attributes = {
+LastSwiftUpdateCheck = "2660";
+TargetAttributes = {
+100000000000000000000064 = {
+CreatedOnToolsVersion = "26.6";
+};
+1000000000000000000000C8 = {
+CreatedOnToolsVersion = "26.6";
+TestTargetID = "100000000000000000000064";
+};
+};
+};
+buildConfigurationList = "100000000000000000000028";
+compatibilityVersion = "Xcode 14.0";
+developmentRegion = "en";
+hasScannedForEncodings = 0;
+knownRegions = ("en","Base",);
+mainGroup = "100000000000000000000015";
+productRefGroup = "100000000000000000000014";
+projectDirPath = "";
+projectRoot = "";
+targets = ("100000000000000000000064","1000000000000000000000C8",);
+};
+};
+rootObject = "100000000000000000000001";
+}
