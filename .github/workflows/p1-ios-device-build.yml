@@ -25,8 +25,8 @@ on:
 
 concurrency:
   # A fallback build can wait on the other macOS pool without losing the
-  # first runner's place. All pools use the same pinned Xcode and gates.
-  group: p1-device-${{ github.ref }}-${{ startsWith(github.event.head_commit.message, '[p1-intel]') && 'intel' || startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos15' || inputs.mode || 'push' }}
+  # first runner's place. Both pools use the same pinned Xcode and gates.
+  group: p1-device-${{ github.ref }}-${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos15' || inputs.mode || 'push' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ${{ startsWith(github.event.head_commit.message, '[p1-intel]') && 'macos-15-intel' || startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 150
     env:
       P1_BUILD: '2025122931'
@@ -50,10 +50,7 @@ jobs:
           SUBJECT: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          case "$SUBJECT" in
-            "[p1-intel]"*) test "$(uname -m)" = x86_64 ;;
-            *) test "$(uname -m)" = arm64 ;;
-          esac
+          test "$(uname -m)" = arm64
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           mode=${REQUESTED:-cached}
           case "$SUBJECT" in
@@ -65,9 +62,7 @@ jobs:
           sdk=$(xcrun --sdk iphoneos --show-sdk-version)
           test -n "$xcode"
           test -n "$sdk"
-          toolchain="zulu17-$xcode-$sdk"
-          if [[ "$(uname -m)" = x86_64 ]]; then toolchain="$toolchain-x86_64"; fi
-          digest=$(P1_TOOLCHAIN="$toolchain" scripts/p1-framework-key.sh "$mode")
+          digest=$(P1_TOOLCHAIN="zulu17-$xcode-$sdk" scripts/p1-framework-key.sh "$mode")
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
