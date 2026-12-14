@@ -153,6 +153,12 @@ SWIFT
 
     cat <<'SWIFT'
 
+// Two Date() reads can land on the same clock tick. Use the exact
+// confirmation boundary in this fixture, without changing Session.
+private extension Session {
+    var confirmedAtForTest: Date { actionChanged }
+}
+
 @MainActor
 private func exerciseSolo() throws {
     let fm = FileManager.default
@@ -188,15 +194,15 @@ private func exerciseSolo() throws {
         check(Session.onWrist === s && s.performAction(pressedAt: Date()) == .unavailable,
               "cold start from shortcut")
         check(r.connects == 0 && r.loads.isEmpty, "shortcut initiated configuration")
-        let old = Date()
         r.reading(20)
-        check(s.performAction(pressedAt: old) == .unavailable, "event predates confirmation")
-        let press = Date()
+        let press = s.confirmedAtForTest
+        let old = press.addingTimeInterval(-0.001)
+        check(s.performAction(pressedAt: old, now: press) == .unavailable, "event predates confirmation")
         check(s.performAction(pressedAt: press, now: press.addingTimeInterval(3)) == .unavailable,
               "delayed button activated load")
         check(s.performAction(pressedAt: press, now: press.addingTimeInterval(-1)) == .unavailable,
               "future timestamp")
-        check(s.performAction(pressedAt: press) == .requested && r.starts.count == 1 &&
+        check(s.performAction(pressedAt: press, now: press) == .requested && r.starts.count == 1 &&
               r.starts[0].kg == 20 && r.starts[0].mode == "Standard", "hardware start")
         check(s.performAction(pressedAt: nil) == .stopped && r.stops == 1, "pre-ACK Stop")
         check(s.performAction(pressedAt: press) == .unavailable && r.starts.count == 1, "replay")
