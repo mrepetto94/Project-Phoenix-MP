@@ -283,6 +283,11 @@ internal fun P1DailyPanel(
         else -> "next"
     }
     val menu = page == "menu"
+    val native = LocalP1Phone.current
+    if (native != null && wrist != null && !menu) {
+        NativeP1Session(native, page, state, wrist, left, canClose, onDismiss, onRetry, onSave, onFinish, onControl)
+        return
+    }
     P1PanelFrame(
         if (menu) stringResource(Res.string.p1_day_setting) else listOfNotNull(
             turnName.takeIf { state.guestName.isNotEmpty() },
@@ -684,6 +689,36 @@ private fun PhoneStartHold(wrist: P1Wrist, revision: String, grant: P1PhoneGrant
 internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
     val machine = wrist.machine
     val revision = wrist.checkRevision
+    val native = LocalP1Phone.current
+    if (native != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val fields = mutableMapOf("page" to "check", "revision" to revision)
+        val actions = mutableMapOf<String, (String) -> Unit>()
+        fun valid() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            wrist.preflight && wrist.checkRevision == revision
+        if (!wrist.inFlight) actions["close"] = { if (valid() && !wrist.inFlight) cancel() }
+        if (wrist.stopAvailable) actions["stop"] = { wrist.stop() }
+        fields["status"] = when {
+            machine == null -> stringResource(Res.string.p1_day_status)
+            machine.stopping -> stringResource(Res.string.p1_stopping)
+            wrist.checkRunning -> stringResource(Res.string.p1_watch_stop_here)
+            !machine.mayBeRunning && !machine.canConfigure -> stringResource(Res.string.p1_control_failed)
+            wrist.inFlight -> stringResource(Res.string.p1_awaiting_machine)
+            wrist.canCheckStart -> {
+                actions["test"] = { if (valid()) wrist.phoneCheckStart(revision) }
+                stringResource(Res.string.p1_watch_phone_check)
+            }
+            wrist.canCheckLoad -> {
+                actions["prepare"] = { if (valid()) wrist.phoneCheckLoad(revision) }
+                stringResource(Res.string.p1_prepare_check)
+            }
+            !machine.canStart || machine.setArmed && wrist.probe.ready -> stringResource(Res.string.p1_watch_manual_check)
+            else -> stringResource(Res.string.p1_awaiting_machine)
+        }
+        if (wrist.probe.checkFailed) fields["warning"] = stringResource(Res.string.p1_check_failed)
+        native(P1PhonePage(fields, actions = actions), Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
+        return
+    }
     P1PanelFrame(
         stringResource(Res.string.p1_check_title), stopEnabled = wrist.stopAvailable,
         onStop = { wrist.stop() }, onDismiss = cancel, allowDismiss = !wrist.inFlight,

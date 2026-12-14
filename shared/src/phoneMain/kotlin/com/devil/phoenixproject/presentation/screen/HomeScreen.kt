@@ -326,6 +326,15 @@ internal fun HomeLaunchPad(
     val canStartCycle = runnableCycleStart != null
     val connect = onConnectP1
     val coaching = daily?.takeIf { picked == null }
+    val native = LocalP1Phone.current
+    var library by remember(assessmentProfileId) { mutableStateOf(false) }
+    if (native != null && connect != null && !canStartCycle && !library && picked == null) {
+        native(phoneHome(coaching, { connect(null) }, { library = true }), Modifier.fillMaxSize())
+        return
+    }
+    if (library && native != null && connect != null) {
+        com.devil.phoenixproject.presentation.components.BackHandler { library = false; pickedId = null }
+    }
     val canChoose = choices.isNotEmpty()
     val picking = choosing && canChoose && connect != null
     val byRecency = remember(choices, lastUsed) { choices.sortedByDescending { lastUsed[it.id] } }
@@ -517,6 +526,11 @@ internal fun HomeLaunchPad(
                 verticalArrangement = Arrangement.spacedBy(Spacing.small),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (library && native != null) {
+                    androidx.compose.material3.TextButton(onClick = { library = false; pickedId = null }) {
+                        Text("Daily Coach")
+                    }
+                }
                 val selectedName = picked?.name ?: coaching?.plan?.name
                 if (selectedName != null && titleScrolledAway) {
                     Text(

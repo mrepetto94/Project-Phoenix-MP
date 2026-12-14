@@ -1,6 +1,7 @@
 package com.devil.phoenixproject
 
 import androidx.compose.runtime.CompositionLocalProvider
+import com.devil.phoenixproject.presentation.screen.LocalP1Phone
 import com.devil.phoenixproject.presentation.components.LocalGlassControls
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.ImageLoader
@@ -24,7 +25,12 @@ fun MainViewController() = run {
         if (glass != null) {
             CompositionLocalProvider(
                 LocalGlassControls provides { controls, modifier -> AppleControlBar(glass, controls, modifier) },
-            ) { IosAppHost() }
+            ) {
+                val native = P1PhoneHost.renderer
+                if (native != null) CompositionLocalProvider(
+                    LocalP1Phone provides { page, modifier -> PhoneController(native, page, modifier) },
+                ) { IosAppHost() } else IosAppHost()
+            }
         } else {
             IosAppHost()
         }
