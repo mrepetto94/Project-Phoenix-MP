@@ -284,7 +284,11 @@ internal fun P1DailyPanel(
     }
     val menu = page == "menu"
     val native = LocalP1Phone.current
-    if (native != null && state.direct != null && !menu) {
+    if (native != null && state.direct != null) {
+        if (menu) {
+            Column(Modifier.fillMaxSize(), content = options)
+            return
+        }
         NativeP1Session(native, page, state, requireNotNull(state.direct), left, canClose, onDismiss, onRetry, onSave, onFinish)
         return
     }
@@ -490,6 +494,73 @@ internal fun P1DailyOptions(
     choose: (Routine?, P1Day?) -> Unit, remote: () -> Unit,
     wrist: P1Wrist, onControl: () -> Unit,
 ) {
+    val native = LocalP1Phone.current
+    if (native != null && state.direct != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val clipboard = LocalClipboardManager.current
+        val turn = state.turn
+        val fields = mutableMapOf("page" to "menu", "name" to "Opzioni", "guest" to state.guestName)
+        val actions = mutableMapOf<String, (String) -> Unit>()
+        val rows = mutableListOf<Map<String, String>>()
+        var feedback by remember { mutableStateOf("") }
+        fields["feedback"] = feedback
+        fun option(key: String, action: (String) -> Unit) {
+            actions[key] = { value ->
+                if (state.menu && state.changeable && state.turn === turn && state.direct?.snapshot?.get("busy") != "1" &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) action(value)
+            }
+        }
+        option("close") { state.menu = false }
+        if (state.guestTurn) {
+            option("solo") { state.swap() }
+        } else {
+            if (coach.available) {
+                val paired = (sync == P1Sync.Ok || coach.paired) && sync != P1Sync.Unpaired
+                if (paired) fields["paired"] = "1"
+                fields["sync"] = when {
+                    sync is P1Sync.Pair -> stringResource(Res.string.p1_day_pending) + "  " + sync.code
+                    coach.paired && waiting -> stringResource(Res.string.p1_day_offline)
+                    sync == P1Sync.Failed || sync == P1Sync.Offline -> stringResource(Res.string.p1_day_error)
+                    paired -> stringResource(Res.string.p1_day_synced)
+                    else -> ""
+                }
+                if (syncing) fields["syncing"] = "1" else option("refresh") { refresh(!paired) }
+            }
+            if (watch) fields["live"] = "1"
+            option("live") { setWatch(it == "1") }
+            val guest = stringResource(Res.string.p1_day_guest)
+            if (state.guest.index == 0) option("duo") {
+                state.guestName = it.take(24).trim().ifBlank { guest }
+                state.menu = false
+            } else option("guest") { state.swap() }
+            if (state.owner.index == 0) {
+                if (turn.day != null) option("free") { choose(null, null) }
+                coach.cachedPlan()?.let { plan ->
+                    fields["plan"] = plan.name
+                    option("plan") { choose(null, plan) }
+                }
+                val invalid = stringResource(Res.string.p1_day_invalid)
+                option("paste") {
+                    val input = clipboard.getText()?.text.orEmpty().trim()
+                    val plan = if (input.length in 2..65536) runCatching {
+                        Json.decodeFromString<P1Day>(input).takeIf { it.validFor(turn.today) }
+                    }.getOrNull() else null
+                    if (plan == null) feedback = invalid else choose(null, plan)
+                }
+                for (routine in routines) rows.add(mapOf("name" to routine.name, "id" to routine.id))
+                option("routine") { id -> routines.firstOrNull { it.id == id }?.let { choose(it, null) } }
+            }
+            val copied = stringResource(Res.string.p1_day_copied)
+            coach.latest()?.let { last ->
+                option("copy") {
+                    clipboard.setText(AnnotatedString(Json.encodeToString(P1DayLog.serializer(), last)))
+                    feedback = copied
+                }
+            }
+        }
+        native(P1PhonePage(fields, rows, actions), Modifier.fillMaxSize())
+        return
+    }
     if (state.guestTurn) {
         Caption(stringResource(Res.string.p1_day_guest_hint))
         Action(stringResource(Res.string.p1_day_solo)) { state.swap() }

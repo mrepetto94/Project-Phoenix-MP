@@ -6,6 +6,7 @@ import SwiftUI
     static let actions = [
         "connect", "library", "options", "close", "idle", "manual", "retry",
         "play", "apply", "stop", "record", "extend", "skip", "finish", "swap",
+        "duo", "solo", "guest", "free", "plan", "refresh", "live", "copy", "paste", "routine",
         "count", "weight", "save", "retrySave", "discard"
     ]
     struct State: Equatable {
@@ -103,6 +104,7 @@ private struct PhoneFace: View {
                 VStack(alignment: .leading, spacing: 22) {
                     switch page {
                     case "home": home
+                    case "menu": options
                     case "active": live
                     case "confirm": review
                     case "rest": recovery
@@ -288,6 +290,46 @@ private struct PhoneFace: View {
             else { result.append(i..<(i+1)) }
         }
         return result
+    }
+
+    @State private var guestName: String?
+    @ViewBuilder private var options: some View {
+        if s.has("solo") {
+            capsule("Torna al mio turno", "person.fill", "solo")
+        } else {
+            if s.has("refresh") || s["syncing"] == "1" {
+                headline("Daily Coach")
+                if !s["sync"].isEmpty { Text(s["sync"]).foregroundStyle(.secondary) }
+                if s.has("refresh") {
+                    capsule(s["paired"] == "1" ? "Sincronizza" : "Collega Daily Coach", "arrow.triangle.2.circlepath", "refresh")
+                } else { ProgressView() }
+            }
+            Toggle("Attività in tempo reale", isOn: Binding(get: { s["live"] == "1" },
+                set: { send("live", $0 ? "1" : "0") })).font(.headline)
+            Divider()
+            if s.has("duo") {
+                TextField("Nome ospite", text: Binding(get: { guestName ?? s["guest"] },
+                    set: { guestName = String($0.prefix(24)) }))
+                    .focused($input, equals: "guest").padding().background(.white.opacity(0.09), in: .capsule)
+                Button { send("duo", guestName ?? s["guest"]) } label: {
+                    Label("Allenati in due", systemImage: "person.2.fill").frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.glass)
+            }
+            if s.has("guest") { capsule("Passa a \(s["guest"])", "person.fill", "guest") }
+            Text("Le serie dell’ospite restano separate dal tuo diario.").foregroundStyle(.secondary)
+            Divider()
+            if s.has("free") { capsule("Allenamento libero", "dumbbell.fill", "free") }
+            if s.has("plan") { capsule(s["plan"], "calendar", "plan") }
+            if s.has("paste") { capsule("Importa dagli appunti", "doc.on.clipboard", "paste") }
+            if s.has("copy") { capsule("Copia ultima seduta", "doc.on.doc", "copy") }
+            if !s["feedback"].isEmpty { Text(s["feedback"]).foregroundStyle(accent) }
+            ForEach(s.sets.indices, id: \.self) { i in
+                let row = s.sets[i]
+                Button { send("routine", row["id"] ?? "") } label: {
+                    Text(row["name"] ?? "").frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.glass)
+            }
+        }
     }
 
     @ViewBuilder private var setup: some View {
