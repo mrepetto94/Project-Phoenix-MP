@@ -393,6 +393,29 @@ private func exerciseSolo() throws {
         s.changeMode("Standard", kg: 2, version: s.epoch)
         check(radio.loads == [kg,2] && radio.starts.isEmpty, "return to Standard")
     }
+    for (target, key) in [(15, "Chain"), (20, "Speed")] {
+        let s = try offline([set("Squat", target)])
+        let r = s.radio
+        r.reading(2, armed: false)
+        s.configure(2, version:s.epoch)
+        s.start(2, trial:true, version:s.epoch)
+        r.reading(8)
+        s.start(8, trial:false, version:s.epoch)
+        s.toggleMode()
+        s.rotate(1, modeField:true, version:s.epoch)
+        s.changeMode("Eccentric",kg:10,version:s.epoch)
+        check(r.loads.isEmpty && r.starts.isEmpty, "no substitution for planned preset")
+        s.rotate(Double(P1Wire.modes.firstIndex(of:key)!), modeField:true, version:s.epoch)
+        s.changeMode(key, kg:target, version:s.epoch)
+        check(r.loads == [target] && r.settings == [key], "matching planned preset unavailable")
+        r.mode = key
+        r.reading(target,armed:false)
+        s.start(target, trial:false, version:s.epoch)
+        s.toggleMode()
+        s.rotate(0, modeField:true, version:s.epoch)
+        s.changeMode("Standard",kg:2,version:s.epoch)
+        check(r.loads == [target] && r.starts.isEmpty, "a planned preset cannot arm Standard")
+    }
     do {
         let s = try offline([set("Squat", 8)])
         s.radio.reading(8)

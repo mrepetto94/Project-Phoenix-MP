@@ -46,8 +46,17 @@ private final class Session: ObservableObject {
         modeSelection = nil
         pressing = false
     }
+    var standardTarget: Bool {
+        diary.next?.kg.map { (2...10).contains($0) } ?? true
+    }
+    // A matching preset is an idle edit only. It never makes a high-load
+    // prescription eligible for Standard configuration or remote activation.
+    var modeTarget: Bool {
+        guard let kg = diary.next?.kg, !standardTarget else { return true }
+        return P1Wire.modes.contains { $0 != "Standard" && P1Wire.presetKG(forMode: $0) == kg }
+    }
     func toggleMode() {
-        guard validContext(epoch), !pressing, radio.canConfigure,
+        guard validContext(epoch), modeTarget, !pressing, radio.canConfigure,
               let current = radio.mode, P1Wire.modes.contains(current) else { return }
         epoch &+= 1
         if editingMode {
@@ -59,7 +68,7 @@ private final class Session: ObservableObject {
     }
     func rotate(_ newValue: Double, modeField: Bool, version: Int) {
         guard validContext(version), !pressing, radio.canConfigure,
-              editingMode == modeField, newValue.isFinite else { return }
+              modeTarget, editingMode == modeField, newValue.isFinite else { return }
         if modeField {
             guard (0...Double(P1Wire.modes.count - 1)).contains(newValue) else { return }
             modeSelection = newValue
@@ -74,7 +83,7 @@ private final class Session: ObservableObject {
               selectedMode == key, P1Wire.presetKG(forMode: key) == kg,
               radio.canConfigure(kg: kg, mode: key) else { return false }
         // Changing back to Standard prepares the low-load Stop check.
-        return key == "Standard" || diary.next?.kg == nil || diary.next?.kg == kg
+        return key == "Standard" ? standardTarget : (diary.next?.kg == nil || diary.next?.kg == kg)
     }
     func changeMode(_ key: String, kg: Int, version: Int) {
         guard mayChangeMode(key, kg: kg, version: version) else { return }
@@ -131,12 +140,11 @@ private final class Session: ObservableObject {
     private func validContext(_ version: Int) -> Bool {
         version == epoch && active && radio.idle && !radio.running && !radio.canStop && !radio.settling && !saveFailed && !diary.storageUnavailable &&
             (diary.restEnd.map { $0 <= Date() } ?? true) && radio.completed == nil &&
-            !radio.uncertain && diary.next?.bodyweight != true && !diary.finished && manual == nil &&
-            (diary.next?.kg.map { (2...10).contains($0) } ?? true)
+            !radio.uncertain && diary.next?.bodyweight != true && !diary.finished && manual == nil
     }
 
     func configure(_ kg: Int, version: Int) {
-        guard validContext(version), !editingMode, !pressing, radio.mode == "Standard",
+        guard validContext(version), standardTarget, !editingMode, !pressing, radio.mode == "Standard",
               radio.canConfigure(kg: kg, mode: "Standard"), (2...10).contains(kg) else { return }
         if radio.trialVerified {
             let selected = diary.next?.kg ?? choice.map { Int($0.rounded()) }
@@ -146,7 +154,7 @@ private final class Session: ObservableObject {
     }
 
     func start(_ kg: Int, trial: Bool, version: Int) {
-        guard validContext(version), !editingMode, radio.mode == "Standard",
+        guard validContext(version), standardTarget, !editingMode, radio.mode == "Standard",
               (2...10).contains(kg), radio.kg == kg, trial ? radio.canTrial : radio.canStart,
               choice.map({ Int($0.rounded()) == kg }) ?? true,
               trial ? kg == 2 : (diary.next?.kg ?? kg) == kg else { return }
@@ -324,11 +332,10 @@ private struct P1Wrist: View {
         let mode = session.selectedMode ?? ""
         let measured = radio.kg
         let target = book.next?.kg
-        let planned = target.map { (2...10).contains($0) } ?? true
         let selected = session.selectedKG
         let changing = session.changedMode
         let trial = mode == "Standard" && !radio.trialVerified
-        let adjustable = radio.canConfigure && planned && session.active
+        let adjustable = radio.canConfigure && session.modeTarget && session.active
         let shown = selected.map(String.init) ?? "–"
         let manual = P1Dial.Action.hint("Avvia sulla P1 Max")
         let confirm = P1Dial.Action.button("Imposta", "checkmark")
@@ -336,9 +343,7 @@ private struct P1Wrist: View {
         var detail = unit + (book.next.map { " · " + $0.exercise } ?? "")
         var action: P1Dial.Action = manual
         var send: () -> Void = {}
-        if !planned {
-            if measured != target { action = .hint("Imposta \(target ?? 0) sulla P1") }
-        } else if changing, let kg = selected {
+        if changing, let kg = selected {
             detail = unit + " proposti"
             if session.mayChangeMode(mode, kg: kg, version: stamp) {
                 action = confirm
@@ -352,6 +357,8 @@ private struct P1Wrist: View {
             detail = "Ruota la Crown"
             action = .button("Fine", "checkmark")
             send = session.toggleMode
+        } else if !session.standardTarget, let target {
+            if measured != target { action = .hint("Imposta \(target) kg sulla P1") }
         } else if !radio.canConfigure {
             if measured == nil { action = .hint("Verifica sulla P1") }
             else if measured != target && target != nil { action = .hint("Regola sulla P1 Max") }

@@ -191,6 +191,7 @@ struct P1Dial: View {
     private func label(_ text: String, _ symbol: String) -> some View {
         Label(text, systemImage: symbol)
             .font(.system(.callout, design: .rounded, weight: .semibold))
+            .padding(.horizontal, 13)
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Capsule())
     }
 
