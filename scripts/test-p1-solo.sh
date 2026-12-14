@@ -223,9 +223,9 @@ private func exerciseSolo() throws {
         s.options = true
         check(s.actionReadyUntil == nil && s.performAction(pressedAt: Date()) == .unavailable, "sheet")
         s.options = false
-        s.pressing = true
-        check(s.performAction(pressedAt: Date()) == .unavailable, "concurrent hold")
-        s.pressing = false
+        let oldScreen = s.epoch
+        s.abandonEdits()
+        check(!s.start(20, version: oldScreen), "tap survived menu presentation")
         s.prepareAction(version: s.epoch)
         r.reading(16)
         check(s.actionReadyUntil == nil && s.performAction(pressedAt: nil) == .needsTap, "panel change")
@@ -256,7 +256,34 @@ private func exerciseSolo() throws {
         let next = try offline()
         check(Session.onWrist === next && s.performAction(pressedAt: nil) == .unavailable,
               "lost window ownership")
+        check(!s.start(20, version: s.epoch), "inactive window accepted tap")
         check(r.starts.isEmpty && r.stops == 0, "non-ready action wrote motor")
+    }
+
+    // Use the same callbacks as the on-screen play and stop buttons. Each
+    // gesture belongs to exactly one confirmed screen and can be consumed once.
+    do {
+        let s = try offline()
+        let r = s.radio
+        r.reading(20)
+        let initial = s.epoch
+        s.options = true
+        check(!s.start(20, version: initial), "tap through menu")
+        s.options = false
+        s.toggleMode()
+        check(!s.start(20, version: s.epoch), "tap while picking a mode")
+        s.toggleMode()
+        let ready = s.epoch
+        check(s.start(20, version: ready), "first tap did not request start")
+        check(r.canStop && r.starts.count == 1 && r.queued, "Stop not immediately available")
+        check(!s.start(20, version: ready) && r.starts.count == 1, "duplicate tap")
+        r.stop()
+        check(!r.queued && !s.start(20, version: ready), "start resurrected after cancellation")
+        r.reading(20)
+        let stamp = s.epoch
+        check(s.performAction(pressedAt: Date()) == .requested, "Action button unavailable")
+        check(!s.start(20, version: stamp) && r.starts.count == 2, "tap raced Action button")
+        check(s.performAction(pressedAt: nil) == .stopped && r.stops == 2, "hardware Stop")
     }
 
     do {
@@ -274,11 +301,10 @@ private func exerciseSolo() throws {
         check(radio.starts.count == 1 && radio.loads.isEmpty, "automatic start or load")
         let epoch = s.epoch
         s.choice = 7
-        s.pressing = true
         s.start(6, version: epoch)
         check(radio.starts.count == 1, "unapplied Crown value")
         s.phase(.inactive)
-        check(!s.active && !s.pressing && s.selectedKG == 7 && radio.suspensions == 1, "wrist down")
+        check(!s.active && s.selectedKG == 7 && radio.suspensions == 1, "wrist down")
         s.start(6, version: s.epoch)
         s.phase(.active)
         s.start(6, version: epoch)
@@ -290,7 +316,7 @@ private func exerciseSolo() throws {
         s.start(7, version: s.epoch)
         check(radio.starts.count == 1, "stale or mismatched weight")
         s.start(6, version: s.epoch)
-        check(radio.queued && radio.starts.count == 2, "fresh hold rejected")
+        check(radio.queued && radio.starts.count == 2, "fresh tap rejected")
         s.phase(.inactive)
         s.phase(.active)
         check(!radio.queued && radio.starts.count == 2, "queued action replayed on wake")
@@ -406,6 +432,8 @@ private func exerciseSolo() throws {
         resumed.phase(.active)
         check(resumed.diary.index == 1 && resumed.diary.restEnd == book.restEnd, "offline rest not restored")
         check(resumed.coach.mayReplacePlan?() == false, "mid-plan replacement")
+        resumed.phase(.background)
+        s.phase(.active) // The original window owns the next on-screen tap.
         s.update(book.skipRest())
         s.start(6, version: s.epoch)
         check(radio.starts.count == 2 && radio.starts[1].kg == 6, "second exercise")
@@ -529,12 +557,12 @@ private func exerciseSolo() throws {
         s.start(28, mode: key, version: s.epoch)
         r.settling = false
         check(r.starts.isEmpty, "busy, uncertain or unconfirmed start")
-        let oldHold = s.epoch
+        let oldTap = s.epoch
         r.disconnect()
         r.mode = key
         r.reading(28)
-        s.start(28, mode: key, version: oldHold)
-        check(r.loads == [28] && r.starts.isEmpty, "old hold survived reconnection")
+        s.start(28, mode: key, version: oldTap)
+        check(r.loads == [28] && r.starts.isEmpty, "old tap survived reconnection")
         s.start(28, mode: key, version: s.epoch)
         check(r.starts.count == 1 && r.starts[0].kg == 28 && r.starts[0].mode == key, "fresh set on reconnect")
     }

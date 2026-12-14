@@ -37,7 +37,7 @@ jobs:
     runs-on: ${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 150
     env:
-      P1_BUILD: '2025122929'
+      P1_BUILD: '2025122930'
       P1_BUNDLE: com.devil.phoenixproject.p1diagnostics
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -88,6 +88,9 @@ jobs:
           test -s "$watch/P1Watch"
           test -s "$watch/Assets.car"
           test "$(/usr/libexec/PlistBuddy -c 'Print :WKApplication' "$watch/Info.plist")" = true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CLKComplicationPrincipalClass' "$watch/Info.plist")" = P1Watch.P1Launcher
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CLKComplicationSupportedFamilies:0' "$watch/Info.plist")" = CLKComplicationFamilyGraphicCorner
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CLKComplicationSupportedFamilies:1' "$watch/Info.plist")" = CLKComplicationFamilyGraphicCircular
           test "$(/usr/libexec/PlistBuddy -c 'Print :WKSupportsRunningWithoutiOSApp' "$watch/Info.plist")" = true
           test "$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' "$watch/Info.plist")" = bluetooth-central
           test "$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$watch/Info.plist")" = "$P1_BUNDLE"

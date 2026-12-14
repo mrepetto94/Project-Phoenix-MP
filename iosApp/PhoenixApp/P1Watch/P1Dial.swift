@@ -3,7 +3,7 @@ import SwiftUI
 /// One stable geometry for setup, effort and recovery. The clock remains watchOS's.
 struct P1Dial: View {
     enum Action {
-        case button(String, String), hold(Int), stop, skip, hint(String)
+        case button(String, String), start(Int), stop, skip, hint(String)
     }
     struct Crown {
         let value: Double
@@ -23,6 +23,9 @@ struct P1Dial: View {
     let value: String
     var suffix = ""
     let detail: String
+    var unit = ""
+    var exercise = ""
+    var goal: Int?
     var fraction: Double?
     let action: Action
     var version = 0
@@ -30,214 +33,271 @@ struct P1Dial: View {
     var mode: (() -> Void)?
     var weight: (() -> Void)?
     var crown: Crown?
-    var pressing: Binding<Bool> = .constant(false)
     let perform: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .callout) private var labelSize: CGFloat = 16
-    private static let orange = Color(red: 1, green: 0.61, blue: 0.17)
-    private static let ready = Color(red: 0.25, green: 0.94, blue: 0.52)
-    private static let stopRed = Color(red: 0.81, green: 0.08, blue: 0.14)
-    private static let rest = Color(red: 0.41, green: 0.83, blue: 1)
-    private static let holdDuration = 1.2
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 18
 
-    private var metricColor: Color {
-        if let crown { return crown.forMode ? .white : Self.orange }
-        if case .skip = action { return Self.rest }
-        return .white
+    private var accent: Color {
+        switch action {
+        case .skip: return .cyan
+        case .start, .stop: return .green
+        default: return .orange
+        }
+    }
+
+    private var symbol: String {
+        switch action {
+        case .skip: return "timer"
+        case .stop: return "figure.strengthtraining.traditional"
+        default: return "dumbbell.fill"
+        }
     }
 
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width
             let h = proxy.size.height
-            let type = min(w * 0.092, max(w * 0.076, labelSize))
-            // Reserve the upper-right corner for the system clock. Independently
-            // sized rows keep the two tap regions clear of the Crown field.
-            ZStack {
-                Color.black
+            let inset = w * 0.073
+            let type = min(w * 0.104, max(w * 0.081, bodySize))
+            let playSize = max(48, min(w * 0.28, h * 0.23))
+            let gap = max(6, w * 0.04)
+            let contentWidth = w - 2 * inset
+            let top = max(38, h * 0.17)
+            let titleHeight = max(40, h * 0.175)
+            let bottom = max(10, h * 0.06)
+            let middle = h - top - titleHeight - playSize - bottom
+
+            VStack(alignment: .leading, spacing: 0) {
                 seriesLabel
-                    .font(.system(size: type * 0.91, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Self.orange)
-                    .frame(width: w * 0.54, height: h * 0.16)
-                    .position(x: w * 0.37, y: h * 0.092)
+                    .font(.system(size: type * 0.86, weight: .semibold, design: .rounded))
+                    .foregroundStyle(accent)
+                    .padding(.leading, w * 0.035)
+                    .padding(.top, h * 0.052)
+                    .frame(width: w * 0.54, height: top, alignment: .leading)
                 titleLabel
                     .font(.system(size: type * 1.16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(crown?.forMode == true ? Self.orange : .white)
-                    .frame(width: w * 0.91, height: h * 0.16)
-                    .position(x: w / 2, y: h * 0.252)
-                metric(width: w, height: h)
-                    .position(x: w / 2, y: h * 0.464)
-                Text(verbatim: detail)
-                    .font(.system(size: type, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .minimumScaleFactor(0.79)
-                    .frame(width: w * 0.91, height: h * 0.10)
-                    .position(x: w / 2, y: h * 0.649)
-                if let fraction, fraction.isFinite, crown == nil {
-                    progress(fraction)
-                        .frame(width: w * 0.62, height: max(2, h * 0.012))
-                        .position(x: w / 2, y: h * 0.716)
-                        .accessibilityHidden(true)
-                        .allowsHitTesting(false)
-                }
-                footer
-                    .font(.system(size: type, weight: .bold, design: .rounded))
-                    .frame(width: w * 0.88, height: max(44, h * 0.205))
-                    .position(x: w / 2, y: h * 0.85)
+                    .frame(width: contentWidth, height: titleHeight, alignment: .leading)
+                reading(width: contentWidth, height: middle, type: type)
+                    .frame(width: contentWidth, height: middle, alignment: .leading)
+                actions(size: playSize, gap: gap, width: contentWidth)
+                    .font(.system(size: type, weight: .semibold, design: .rounded))
+                    .frame(width: contentWidth, height: playSize, alignment: .leading)
             }
+            .fontDesign(.rounded)
             .lineLimit(1)
             .minimumScaleFactor(0.72)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, inset)
+            .frame(width: w, height: h, alignment: .topLeading)
+            .background {
+                Color.black
+                if !opaque {
+                    RadialGradient(colors: [accent.opacity(0.20), .clear],
+                                   center: .bottomTrailing, startRadius: 0, endRadius: w * 0.88)
+                }
+            }
         }
         .ignoresSafeArea()
     }
 
     @ViewBuilder private var seriesLabel: some View {
+        let label = HStack(spacing: 4) {
+            Image(systemName: symbol).imageScale(.small)
+            Text(verbatim: series).monospacedDigit()
+            if menu != nil { Image(systemName: "chevron.down").imageScale(.small) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         if let menu {
-            Button(action: menu) {
-                HStack(spacing: 4) {
-                    Text(verbatim: series)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small).accessibilityHidden(true)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(verbatim: series))
-            .accessibilityHint("Opzioni di allenamento")
+            Button(action: menu) { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: series))
+                .accessibilityHint("Opzioni di allenamento")
         } else {
-            Text(verbatim: series).frame(maxWidth: .infinity, alignment: .leading)
+            label.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: series))
         }
     }
 
     @ViewBuilder private var titleLabel: some View {
         if let mode {
+            let editing = crown?.forMode == true
             Button(action: mode) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Text(verbatim: title)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(Self.orange)
-                        .accessibilityHidden(true)
+                        .foregroundStyle(editing ? Color.orange : .primary)
+                    Image(systemName: editing ? "digitalcrown.horizontal.arrow.clockwise" : "chevron.up.chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(editing ? Color.orange : .secondary)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Modalità, " + title)
-            .accessibilityHint("Tocca e ruota la Digital Crown per scegliere la modalità")
+            .accessibilityHint(editing ? "Tocca per regolare il peso" : "Tocca e ruota la Digital Crown per scegliere la modalità")
         } else {
-            Text(verbatim: title)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
+            Text(verbatim: title).lineLimit(2)
         }
     }
 
-    private func metric(width: CGFloat, height: CGFloat) -> some View {
-        // Measure by visible numerals. The font's full line includes generous
-        // ascender/descender space that previously shrank even a single digit.
-        let size = min(width * (value.contains(":") ? 0.31 : 0.38), height * 0.313)
-        let text = HStack(alignment: .lastTextBaseline, spacing: 3) {
+    private func reading(width: CGFloat, height: CGFloat, type: CGFloat) -> some View {
+        let editing = crown?.forMode == true
+        let size = min(width * (value.contains(":") ? 0.34 : 0.40), height * 0.74)
+        let number = HStack(alignment: .lastTextBaseline, spacing: 4) {
             Text(verbatim: value)
                 .font(.system(size: size, weight: .bold, design: .rounded))
-                .monospacedDigit().tracking(-size * 0.04)
-                .foregroundStyle(metricColor)
-                .minimumScaleFactor(0.52)
+                .monospacedDigit().tracking(-size * 0.045)
+                .foregroundStyle(value.contains(":") ? accent : .primary)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: value)
+                .lineLimit(1)
+                .minimumScaleFactor(0.48)
             if !suffix.isEmpty {
                 Text(verbatim: suffix)
-                    .font(.system(size: width * 0.137, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.72))
+                    .font(.system(size: size * 0.48, weight: .semibold, design: .rounded))
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
+            if !unit.isEmpty {
+                Text(verbatim: unit)
+                    .font(.system(size: type * 0.95, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary).lineLimit(2)
                     .layoutPriority(1)
+                    .minimumScaleFactor(0.75)
+            }
+            if let crown, !crown.forMode {
+                Spacer(minLength: 0)
+                Image(systemName: "digitalcrown.horizontal.arrow.clockwise")
+                    .font(.footnote).foregroundStyle(accent)
+                    .accessibilityHidden(true)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: width * 0.92, height: height * 0.264)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
 
-        return Group {
+        return VStack(alignment: .leading, spacing: 0) {
             if let crown {
-                text.p1Crown(crown, version: version, frozen: pressing.wrappedValue, onTap: weight)
-                    .accessibilityLabel(crown.forMode ? "Modalità" : "Chilogrammi per cavo")
-                    .accessibilityValue(Text(verbatim: crown.forMode ? title : value))
-                    .accessibilityHint(Text(verbatim: crown.forMode ? "Ruota per scegliere la modalità" :
-                        (weight == nil ? "Ruota per cambiare il peso" : "Tocca per preparare il tasto Azione")))
-            } else if let weight {
-                text.onTapGesture { if !pressing.wrappedValue { weight() } }
-            } else { text }
+                number.p1Crown(crown, version: version, onTap: weight)
+                    .accessibilityLabel(editing ? "Modalità" : "Chilogrammi per cavo")
+                    .accessibilityValue(Text(verbatim: editing ? title : value))
+                    .accessibilityHint(Text(verbatim: editing ? "Ruota per scegliere la modalità" :
+                        (weight == nil ? "Ruota per cambiare il peso" : "Ruota per cambiare il peso. Tocca per preparare il tasto Azione")))
+            } else { number }
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(.system(size: type * 0.91, weight: .medium, design: .rounded))
+                    .foregroundStyle(unit.isEmpty ? Color.secondary : accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .layoutPriority(1)
+            }
+            if case .stop = action, let fraction, fraction.isFinite {
+                Capsule()
+                    .fill(accent.opacity(0.22))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(accent)
+                            .frame(width: width * CGFloat(min(1, max(0, fraction))))
+                    }
+                    .frame(height: 4)
+                    .padding(.top, 4)
+                    .accessibilityHidden(true)
+            }
         }
+        .padding(.bottom, height * 0.09)
     }
 
-    // A single quiet track for reps or remaining rest. Weight has no goal.
-    private func progress(_ fraction: Double) -> some View {
-        let color: Color
-        if case .skip = action { color = Self.rest } else { color = Self.ready }
-        return GeometryReader { proxy in
-            Capsule().fill(.white.opacity(0.2))
-                .overlay(alignment: .leading) {
-                    Capsule().fill(color)
-                        .frame(width: proxy.size.width * CGFloat(min(1, max(0, fraction))))
-                }
-        }
-    }
-
-    @ViewBuilder private var footer: some View {
+    // A follow-up tap on Connect, Apply, Done or Skip must never hit Play.
+    // Reserve the trailing circle exclusively for Start. Stop stays full width.
+    @ViewBuilder private func actions(size: CGFloat, gap: CGFloat, width: CGFloat) -> some View {
+        let leading = width - size - gap
         switch action {
-        case .hint(let title):
-            Text(verbatim: title).foregroundStyle(Self.orange)
+        case .start(let kg):
+            HStack(spacing: gap) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: exercise).lineLimit(2).minimumScaleFactor(0.75)
+                    if let goal {
+                        Text("\(goal) rip.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: leading, alignment: .leading)
+                Button(action: perform) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: size * 0.42, weight: .bold))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .buttonBorderShape(.circle)
+                .p1Control(tint: .green)
+                .frame(width: size, height: size)
+                .accessibilityLabel(Text(verbatim: "Avvia a \(kg) kg per cavo, \(title)"))
+                .accessibilityHint("Attiva la resistenza della P1 Max")
+                .id(version)
+            }
         case .stop:
             Button(action: perform) {
-                label("Stop", "stop.fill")
-                    .font(.system(.title3, design: .rounded, weight: .bold))
-                    .foregroundStyle(.white)
-                    .background(Self.stopRed, in: Capsule())
+                Label("Stop", systemImage: "stop.fill")
+                    .font(.title3.bold())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .buttonStyle(.plain)
+            .p1Control(tint: .red)
+            .frame(width: width, height: max(44, size * 0.88))
             .accessibilityLabel("Stop")
         case .skip:
-            Button(action: perform) {
-                label("Salta", "forward.end.fill").foregroundStyle(.white)
-                    .background(.white.opacity(0.15), in: Capsule())
-            }.buttonStyle(.plain)
-        case .button(let title, let symbol):
-            Button(action: perform) {
-                label(title, symbol).foregroundStyle(Self.orange)
-                    .background(Self.orange.opacity(0.18), in: Capsule())
-            }.buttonStyle(.plain)
-        case .hold(let kg):
-            label("Tieni per avviare", "play.fill")
-                .foregroundStyle(.black)
-                .background(Self.ready, in: Capsule())
-                .overlay(alignment: .bottom) {
-                    Capsule().fill(.black.opacity(0.7))
-                        .frame(height: 3)
-                        .scaleEffect(x: pressing.wrappedValue ? 1 : 0, anchor: .leading)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 6)
-                        .animation(pressing.wrappedValue && !reduceMotion
-                                   ? .linear(duration: Self.holdDuration) : nil,
-                                   value: pressing.wrappedValue)
-                        .allowsHitTesting(false)
+            HStack(spacing: gap) {
+                control("Salta", "forward.end.fill", width: leading, size: size)
+                if let fraction, fraction.isFinite {
+                    Gauge(value: min(1, max(0, fraction))) {
+                        Image(systemName: "timer")
+                    }.gaugeStyle(.accessoryCircularCapacity)
+                        .tint(accent)
+                        .frame(width: size, height: size)
                         .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                 }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel(Text(verbatim: "Tieni per avviare a \(kg) kg per cavo"))
-                .onLongPressGesture(minimumDuration: Self.holdDuration, maximumDistance: 16,
-                                    perform: perform, onPressingChanged: { pressing.wrappedValue = $0 })
-                .id(version)
+            }
+        case .button(let title, let symbol):
+            if unit.isEmpty {
+                control(title, symbol, width: width, size: size)
+            } else {
+                HStack(spacing: gap) {
+                    control(title, symbol, width: leading, size: size)
+                    Image(systemName: "play.fill")
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                        .frame(width: size, height: size)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+        case .hint(let text):
+            Text(verbatim: text).foregroundStyle(.orange).lineLimit(2)
         }
     }
 
-    private func label(_ text: String, _ symbol: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).imageScale(.small).accessibilityHidden(true)
-            Text(verbatim: text)
+    private func control(_ title: String, _ symbol: String, width: CGFloat, size: CGFloat) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).imageScale(.small).accessibilityHidden(true)
+                Text(verbatim: title)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Capsule())
+        .p1Control()
+        .frame(width: width, height: max(44, size * 0.88))
+        .accessibilityLabel(Text(verbatim: title))
+    }
+}
+
+private extension View {
+    @ViewBuilder func p1Control(tint: Color? = nil) -> some View {
+        if #available(watchOS 26.0, *) {
+            if let tint { self.buttonStyle(.glassProminent).tint(tint) }
+            else { self.buttonStyle(.glass) }
+        } else {
+            if let tint { self.buttonStyle(.borderedProminent).tint(tint) }
+            else { self.buttonStyle(.bordered) }
+        }
     }
 }
 

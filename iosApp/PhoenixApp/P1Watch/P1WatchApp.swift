@@ -30,7 +30,7 @@ private final class Session: ObservableObject {
     }
 
     private var actionAvailable: Bool {
-        Self.onWrist === self && !options && !pressing && !editingMode && validPage(epoch) &&
+        Self.onWrist === self && !options && !editingMode && validPage(epoch) &&
         radio.connected && radio.idle && radio.canStart &&
         selectedMode == radio.mode && selectedKG == radio.kg
     }
@@ -79,7 +79,6 @@ private final class Session: ObservableObject {
     @Published var manual: Date?
     @Published var saveFailed = false
     @Published var choice: Double?
-    @Published var pressing = false
     @Published var active = false
     private(set) var epoch = 0
     private var lastRefresh = Date.distantPast
@@ -125,7 +124,6 @@ private final class Session: ObservableObject {
         choice = nil
         editingMode = false
         modeSelection = nil
-        pressing = false
     }
     private func clearProposals() {
         connectingDraft = nil
@@ -143,13 +141,13 @@ private final class Session: ObservableObject {
         validPage(epoch) && (!radio.connected || (radio.idle && radio.canConfigure))
     }
     func toggleMode() {
-        guard canEdit, !pressing else { return }
+        guard canEdit else { return }
         invalidateAction()
         epoch &+= 1
         editingMode.toggle()
     }
     func rotate(_ newValue: Double, modeField: Bool, version: Int) {
-        guard version == epoch, canEdit, !pressing, editingMode == modeField,
+        guard version == epoch, canEdit, editingMode == modeField,
               newValue.isFinite else { return }
         invalidateAction()
         if modeField {
@@ -166,7 +164,7 @@ private final class Session: ObservableObject {
         }
     }
     func connect(version: Int) {
-        guard version == epoch, canEdit, !radio.connected, !pressing, !editingMode else { return }
+        guard version == epoch, canEdit, !radio.connected, !editingMode else { return }
         if (choice != nil || modeSelection != nil), let mode = selectedMode, let kg = selectedKG {
             connectingDraft = Proposal(mode: mode, kg: kg)
         }
@@ -219,9 +217,6 @@ private final class Session: ObservableObject {
         invalidateAction()
         epoch &+= 1
         let changed = previousKG != radio.kg || previousMode != radio.mode
-        // A new dial version invalidates the old hold even if the Crown
-        // value can stay intact.
-        if pressing { pressing = false }
         if changed || !radio.canConfigure { cancelEdit() }
         if (!radio.connected && !radio.connecting) || radio.uncertain || radio.completed != nil {
             clearProposals()
@@ -248,7 +243,7 @@ private final class Session: ObservableObject {
     }
 
     func configure(_ kg: Int, mode: String = "Standard", version: Int) {
-        guard validPage(version), radio.connected, radio.idle, !editingMode, !pressing,
+        guard validPage(version), radio.connected, radio.idle, !editingMode,
               selectedMode == mode, selectedKG == kg, mode != radio.mode || kg != radio.kg,
               P1Wire.range(forMode: mode)?.contains(kg) == true,
               radio.canConfigure(kg: kg, mode: mode) else { return }
@@ -260,8 +255,8 @@ private final class Session: ObservableObject {
 
     @discardableResult
     func start(_ kg: Int, mode: String = "Standard", version: Int) -> Bool {
-        guard validPage(version), !options, radio.connected, radio.idle, !editingMode, radio.canStart,
-              radio.mode == mode, radio.kg == kg, selectedMode == mode, selectedKG == kg,
+        guard version == epoch, actionAvailable,
+              radio.mode == mode, radio.kg == kg,
               P1Wire.range(forMode: mode)?.contains(kg) == true else { return false }
         invalidateAction()
         epoch &+= 1
@@ -288,7 +283,6 @@ private final class Session: ObservableObject {
     // A wrist dip or menu cancels a gesture, never replays it, and leaves
     // the local working load intact on the same connection.
     private func suspendEditing() {
-        pressing = false
         if editingMode { cancelEdit() }
         radio.suspendIntents()
     }
@@ -453,7 +447,7 @@ private struct P1Wrist: View {
 
     private func rest(_ end: Date) -> some View {
         let total = max(1, end.timeIntervalSince1970 - Double(book.last?.endedAtMs ?? 0) / 1000)
-        let subtitle = "Poi " + exercise + (book.next?.reps.map { " × \($0)" } ?? "")
+        let subtitle = exercise + (book.next?.reps.map { " × \($0)" } ?? "")
         return TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
             P1Dial(series: "Serie \(book.index)", title: "Recupero",
@@ -490,7 +484,7 @@ private struct P1Wrist: View {
         let confirmed = radio.connected && selected == radio.kg && mode == radio.mode
         let unit = mode == "Speed" || mode == "Chain" ? "kg max/cavo" :
             (mode == "Eccentric" ? "kg in discesa/cavo" : "kg/cavo")
-        var detail = unit + (book.next.map { " · " + $0.exercise } ?? "")
+        var detail = book.next?.exercise ?? ""
         var action: P1Dial.Action = .hint("Controlla la P1 Max")
         var send: () -> Void = {}
         if session.editingMode {
@@ -499,29 +493,31 @@ private struct P1Wrist: View {
             send = session.toggleMode
         } else if !radio.connected {
             if radio.failed { detail = "P1 Max non trovata" }
-            action = .button(radio.failed ? "Riprova" : "Connetti P1 Max", "antenna.radiowaves.left.and.right")
+            action = .button(radio.failed ? "Riprova" : "Connetti", "antenna.radiowaves.left.and.right")
             send = { session.connect(version: stamp) }
         } else if let kg = selected, let range, session.canEdit {
             if !range.contains(kg) {
                 detail = "Minimo \(range.lowerBound) kg/cavo"
                 action = .hint("Regola con la Crown")
             } else if !confirmed {
-                detail = unit + " · proposta"
+                detail = book.next?.exercise ?? "Da impostare"
                 if radio.canConfigure(kg: kg, mode: mode) {
-                    action = .button("Imposta \(kg) kg", "checkmark")
+                    action = .button("Imposta", "checkmark")
                     send = { session.configure(kg, mode: mode, version: stamp) }
                 }
             } else if radio.canStart {
-                if session.actionReadyUntil != nil { detail = unit + " · Tasto pronto" }
-                action = .hold(kg)
+                detail = session.actionReadyUntil != nil ? "Tasto pronto" : ""
+                action = .start(kg)
                 send = { session.start(kg, mode: mode, version: stamp) }
             } else {
                 action = .hint("Ferma i cavi")
             }
         }
         var dial = P1Dial(series: series, title: modeTitle(mode), value: selected.map(String.init) ?? "–",
-                          detail: detail,
-                          action: action, perform: send)
+                          detail: detail, action: action, perform: send)
+        dial.unit = unit
+        dial.exercise = exercise
+        dial.goal = book.next?.reps
         dial.version = stamp
         dial.menu = openOptions
         if let input = crownInput(stamp) {
@@ -532,12 +528,11 @@ private struct P1Wrist: View {
                 dial.weight = { session.prepareAction(version: stamp) }
             }
         }
-        dial.pressing = $session.pressing
         return dial
     }
 
     private func openOptions() {
-        guard session.active, menuAvailable, !session.pressing else { return }
+        guard session.active, menuAvailable else { return }
         session.abandonEdits()
         options = true
     }

@@ -305,7 +305,7 @@ struct P1RadioEngine {
     }
 
     // Two matching idle readings establish the current setting and counter
-    // baseline. A hold still needs a fresh, matching poll before the write.
+    // baseline. A tap still needs a fresh, matching poll before the write.
     func canStart(at now: Int64) -> Bool {
         canConfigure(at: now) && last?.stationary == true && baseline?.setting == last?.setting
     }

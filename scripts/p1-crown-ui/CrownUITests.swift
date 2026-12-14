@@ -1,6 +1,46 @@
 import XCTest
 
 final class CrownUITests: XCTestCase {
+    @MainActor func testSingleTapSet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-workout"]
+        app.launch()
+        func button(_ prefix: String) -> XCUIElement {
+            let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 8), prefix)
+            XCTAssertTrue(item.isHittable, prefix)
+            return item
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let apply = button("Imposta")
+        let applyRect = apply.frame
+        capture("Imposta")
+        apply.tap()
+        let start = button("Avvia")
+        let playRect = start.frame
+        XCTAssertGreaterThanOrEqual(playRect.width, 44)
+        XCTAssertGreaterThanOrEqual(playRect.height, 44)
+        XCTAssertFalse(playRect.intersects(applyRect))
+        capture("Avvia")
+        start.tap()
+        let stop = button("Stop")
+        XCTAssertGreaterThanOrEqual(stop.frame.height, 44)
+        capture("Stop")
+        stop.tap()
+        let skip = button("Salta")
+        XCTAssertFalse(playRect.intersects(skip.frame))
+        capture("Recupero")
+        skip.tap()
+        XCTAssertTrue(button("Avvia").exists)
+        XCTAssertFalse(app.buttons["Stop"].exists)
+    }
+
     @MainActor func testCrown() {
         continueAfterFailure = false
         let app = XCUIApplication()
