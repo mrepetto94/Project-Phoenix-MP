@@ -101,6 +101,7 @@ internal class P1DailyState(initial: P1Turn, val guest: P1Turn) {
         private set
     val turn get() = if (guestTurn) guest else owner
     var menu by mutableStateOf(false)
+    var direct: P1PhoneLink? = null
     var manual by mutableStateOf(false)
     var linked by mutableStateOf(false)
     var idle by mutableStateOf(false)

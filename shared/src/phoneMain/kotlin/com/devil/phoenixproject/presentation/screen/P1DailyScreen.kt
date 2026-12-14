@@ -111,7 +111,17 @@ internal fun P1TrainingScreen(
     )) {
         !state.guestTurn && state.guestName.isEmpty() && !state.saving && state.pending == null
     }
-    fun mayFollowCoach() = followCoach && !wrist.enabled && !wrist.inFlight && state.owner.index == 0 &&
+    val directIO = LocalP1IO.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val direct = remember(state, directIO, lifecycle) {
+        directIO?.let {
+            P1PhoneLink(state, it) {
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    viewModel.isRoutineResumeProfileCurrent(originalProfile)
+            }
+        }.also { state.direct = it }
+    }
+    fun mayFollowCoach() = direct?.snapshot?.get("busy") != "1" && followCoach && !wrist.enabled && !wrist.inFlight && state.owner.index == 0 &&
         !state.guestTurn && state.guestName.isEmpty() && !state.menu && !state.manual && !state.uncertain &&
         !state.missed && !state.saving && state.review == null && state.pending == null &&
         state.active == null && (!state.linked || state.idle)
@@ -189,8 +199,25 @@ internal fun P1TrainingScreen(
         }
     }
 
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, epoch, state.manual) {
+    if (direct != null) {
+        DisposableEffect(direct, lifecycle, epoch, state.manual) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> direct.open()
+                    Lifecycle.Event.ON_PAUSE -> {
+                        direct.close()
+                        state.manual = true
+                        state.menu = false
+                    }
+                    Lifecycle.Event.ON_DESTROY -> direct.close()
+                    else -> Unit
+                }
+            }
+            lifecycle.addObserver(observer)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) direct.open()
+            onDispose { lifecycle.removeObserver(observer); direct.close() }
+        }
+    } else DisposableEffect(lifecycle, epoch, state.manual) {
         var link: Job? = null
         fun reset() {
             if (wrist.enabled) wrist.close() else wrist.invalidate()

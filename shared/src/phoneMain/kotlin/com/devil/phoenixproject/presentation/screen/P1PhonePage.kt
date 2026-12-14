@@ -5,8 +5,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.devil.phoenixproject.data.ble.InnodigymP1Mode
 import com.devil.phoenixproject.domain.model.currentTimeMillis
+import com.devil.phoenixproject.data.ble.InnodigymP1Mode
 
 // SwiftUI receives the current page and its permitted actions. Never transfer
 // credentials, command queues or writable machine state to the renderer.
@@ -46,9 +46,9 @@ internal fun phoneHome(daily: P1HomePlan?, connect: () -> Unit, library: () -> U
 @Composable
 internal fun NativeP1Session(
     render: @Composable (P1PhonePage, Modifier) -> Unit,
-    page: String, state: P1DailyState, wrist: P1Wrist, seconds: Int, canClose: Boolean,
+    page: String, state: P1DailyState, direct: P1PhoneLink, seconds: Int, canClose: Boolean,
     onDismiss: () -> Unit, onRetry: () -> Unit, onSave: (String) -> Unit,
-    onFinish: () -> Unit, onControl: () -> Unit,
+    onFinish: () -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val turn = state.turn
@@ -66,13 +66,17 @@ internal fun NativeP1Session(
     if (state.manual) fields["manual"] = "1"
     if (state.guestName.isNotEmpty()) fields["person"] = if (state.guestTurn) state.guestName else "Tu"
     if (state.missed) fields["missed"] = "1"
-    if (wrist.stopAvailable) actions["stop"] = { wrist.stop() }
-    fun current() = state.turn === turn && turn.index == index && state.review === review &&
+    val radio = direct.snapshot
+    if (radio["provisional"] == "1") fields["provisional"] = "1"
+    val revision = radio["revision"].orEmpty()
+    fun busy() = direct.snapshot["busy"] == "1"
+    if (radio["stop"] == "1") actions["stop"] = { direct.issue("stop") }
+    fun current() = state.direct === direct && state.turn === turn && turn.index == index && state.review === review &&
         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-    fun idle() = current() && state.changeable && !wrist.inFlight && !state.menu
-    if (canClose) actions["close"] = { if (current() && !wrist.inFlight && !state.saving &&
+    fun idle() = current() && state.changeable && !busy() && !state.menu
+    if (canClose) actions["close"] = { if (current() && !busy() && !state.saving &&
         !state.uncertain && state.active == null && state.review == null) onDismiss() }
-    if (state.changeable && !wrist.inFlight) actions["options"] = { if (idle()) state.menu = true }
+    if (state.changeable && !busy()) actions["options"] = { if (idle()) state.menu = true }
     turn.log.sets.lastOrNull()?.let {
         fields["last"] = listOfNotNull(it.exercise, it.kg?.let { n -> "$n kg/cavo" },
             "${it.reps} rip.", it.rir?.let { r -> "RIR $r" }).joinToString(" · ")
@@ -80,6 +84,7 @@ internal fun NativeP1Session(
     when (page) {
         "lost" -> actions["idle"] = {
             if (current() && state.uncertain) {
+                direct.issue("idle")
                 state.uncertain = false
                 if (!state.manual) onRetry()
             }
@@ -93,6 +98,7 @@ internal fun NativeP1Session(
             fields["count"] = review.count
             fields["weight"] = review.weight
             if (review.bodyweight) fields["body"] = "1"
+            if (review.observed?.valid == false) fields["provisional"] = "1"
             if (review.settling) fields["settling"] = "1"
             if (review.queued != null) fields["queued"] = review.queued.orEmpty()
             fun editable() = current() && state.safe && state.pending == null && !state.saving
@@ -145,21 +151,15 @@ internal fun NativeP1Session(
             actions["extend"] = { if (idle() && turn.remaining(currentTimeMillis()) > 0) turn.until += 15_000 }
         }
         if (page == "next" && !state.manual && next?.bodyweight != true) {
-            if (load == null || next?.kg != null && next.kg != load.kg) fields["mismatch"] = "1"
-            val grant = wrist.phoneGrant()
-            if (grant != null) {
-                fields["revision"] = grant.revision
-                if (grant.target == null || grant.target != grant.kg) actions["apply"] = { input ->
-                    input.toIntOrNull()?.let { kg -> if (idle()) wrist.phoneLoad(grant, kg) }
+            if (load == null || next?.kg != null && (next.kg != load.kg || load.mode != InnodigymP1Mode.Standard)) fields["mismatch"] = "1"
+            fields["revision"] = revision
+            fields["wireMode"] = radio["mode"].orEmpty()
+            for (action in listOf("apply", "play")) {
+                if (radio[action] == "1") actions[action] = { value ->
+                    if (idle() && next == turn.next) direct.issue(action, revision, value)
                 }
-                if (grant.target == null || grant.target == grant.kg) actions["play"] = {
-                    if (idle()) wrist.phoneStart(grant)
-                }
-            } else if (!wrist.enabled && wrist.targetSupported && state.guestName.isEmpty() &&
-                load?.mode == InnodigymP1Mode.Standard && load.mode.supportsKg(load.kg)) {
-                actions["enable"] = { if (idle() && !wrist.enabled && load == state.load) onControl() }
-            } else if (wrist.enabled) fields["control"] = if (wrist.phoneOnly) "phone" else "watch"
+            }
         }
     }
-    render(P1PhonePage(fields, actions = actions), Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding())
+    render(P1PhonePage(fields, actions = actions), Modifier.fillMaxSize())
 }

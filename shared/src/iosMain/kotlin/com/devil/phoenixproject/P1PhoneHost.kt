@@ -10,7 +10,7 @@ import androidx.compose.ui.viewinterop.UIKitViewController
 import com.devil.phoenixproject.presentation.screen.P1PhonePage
 import platform.UIKit.UIViewController
 
-interface P1PhoneRenderer {
+interface P1PhoneRenderer : com.devil.phoenixproject.presentation.screen.P1PhoneIO {
     fun makePhone(): UIViewController
     fun updatePhone(controller: UIViewController, page: P1PhonePage?)
 }

@@ -28,6 +28,7 @@ fun MainViewController() = run {
             ) {
                 val native = P1PhoneHost.renderer
                 if (native != null) CompositionLocalProvider(
+                    com.devil.phoenixproject.presentation.screen.LocalP1IO provides native,
                     LocalP1Phone provides { page, modifier -> PhoneController(native, page, modifier) },
                 ) { IosAppHost() } else IosAppHost()
             }
