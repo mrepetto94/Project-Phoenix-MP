@@ -23,12 +23,10 @@ private final class Session: ObservableObject {
     private(set) var epoch = 0
     private var lastRefresh = Date.distantPast
     private var previousKG: Int?
-    private var previousTrial = false
-    enum StopCheck { case none, checking, retry, passed }
-    private(set) var stopCheck: StopCheck = .none
+    private var wasRunning = false
 
-    // The dial edits a local proposal. Connecting, scrolling and the end
-    // of a Stop check must never write settings or start resistance.
+    // Connecting and turning the Crown only stage a proposal. Applying it
+    // and starting a set require separate gestures and fresh readings.
     @Published private(set) var editingMode = false
     @Published private(set) var modeSelection: Double?
     private var previousMode: String?
@@ -37,7 +35,6 @@ private final class Session: ObservableObject {
         let kg: Int
     }
     private var connectingDraft: Proposal?
-    private var afterTrial: Proposal?
     private var applied: Proposal?
     private var configuring: Proposal?
     var selectedMode: String? {
@@ -49,23 +46,12 @@ private final class Session: ObservableObject {
     var selectedKG: Int? {
         guard let mode = selectedMode, P1Wire.range(forMode: mode) != nil else { return nil }
         if let choice { return Int(choice.rounded()) }
-        if let afterTrial, afterTrial.mode == mode { return afterTrial.kg }
         if let applied, applied.mode == mode, applied.kg == radio.kg { return applied.kg }
         if let kg = diary.next?.kg { return kg }
         if mode == radio.mode, let kg = radio.kg { return kg }
         return P1Wire.presetKG(forMode: mode)
     }
-    // The large number remains editable even when the physical Stop check
-    // has to run at the minimum. Only a confirmed reading can enable a hold.
-    var trialLoad: Int? {
-        guard canEdit, !editingMode, radio.canTrial, !radio.trialVerified,
-              let mode = selectedMode, radio.mode == mode,
-              let range = P1Wire.range(forMode: mode), radio.kg == range.lowerBound,
-              let working = selectedKG, range.contains(working) else { return nil }
-        return range.lowerBound
-    }
     var displayedReps: Int? {
-        guard !radio.trialRunning, stopCheck != .checking else { return nil }
         if radio.settling { return radio.provisionalReps ? nil : radio.reps }
         if radio.running && !radio.provisionalReps { return radio.reps ?? 0 }
         return radio.reps
@@ -74,7 +60,6 @@ private final class Session: ObservableObject {
         guard let sample, sample.kg != nil else { return 0 }
         return sample.provisionalReps || sample.reps == nil ? 1 : 2
     }
-    var changedMode: Bool { selectedMode != (radio.mode ?? "Standard") }
     private func cancelEdit() {
         choice = nil
         editingMode = false
@@ -82,9 +67,7 @@ private final class Session: ObservableObject {
         pressing = false
     }
     private func clearProposals() {
-        stopCheck = .none
         connectingDraft = nil
-        afterTrial = nil
         applied = nil
         configuring = nil
         cancelEdit()
@@ -113,7 +96,6 @@ private final class Session: ObservableObject {
             // Never silently transfer a high load to a different mode.
             modeSelection = newValue.rounded()
             choice = nil
-            afterTrial = nil
         } else {
             guard let mode = selectedMode, let range = P1Wire.range(forMode: mode),
                   Double(range.lowerBound) <= newValue, newValue <= Double(range.upperBound) else { return }
@@ -185,81 +167,38 @@ private final class Session: ObservableObject {
             }
             if let expected = configuring {
                 configuring = nil
-                if expected.mode == radio.mode && expected.kg == radio.kg {
-                    applied = expected
-                } else {
-                    applied = nil
-                    afterTrial = nil
-                }
+                applied = expected.mode == radio.mode && expected.kg == radio.kg ? expected : nil
             } else if applied?.mode != radio.mode || applied?.kg != radio.kg {
                 applied = nil
-            }
-            if let draft = afterTrial, draft.mode != radio.mode ||
-                radio.kg != P1Wire.range(forMode: draft.mode)?.lowerBound {
-                afterTrial = nil
-                stopCheck = .none
-            }
-            if stopCheck == .checking {
-                stopCheck = radio.trialVerified ? .passed : .retry
-                if active && radio.trialVerified { WKInterfaceDevice.current().play(.success) }
-            } else if stopCheck == .passed && !radio.trialVerified {
-                stopCheck = .none
             }
         }
         previousMode = radio.mode
         previousKG = radio.kg
-        if active && !previousTrial && radio.trialRunning { WKInterfaceDevice.current().play(.click) }
-        previousTrial = radio.trialRunning
+        if active && !wasRunning && radio.running && radio.canStop {
+            WKInterfaceDevice.current().play(.click)
+        }
+        wasRunning = radio.running
         objectWillChange.send()
     }
 
-    // A trial only ever operates at the documented minimum for this
-    // mode. Keep the intended working kg as a suggestion, never a queue.
-    func prepare(_ mode: String, target: Int, version: Int) {
-        guard validPage(version), radio.idle, radio.canConfigure, !pressing, !editingMode,
-              mode == selectedMode, target == selectedKG,
-              let range = P1Wire.range(forMode: mode), range.contains(target),
-              changedMode || !radio.trialVerified else { return }
-        let minimum = range.lowerBound
-        guard radio.canConfigure(kg: minimum, mode: mode) else { return }
-        epoch &+= 1
-        cancelEdit()
-        stopCheck = .none
-        afterTrial = Proposal(mode: mode, kg: target)
-        configuring = Proposal(mode: mode, kg: minimum)
-        if !radio.configure(kg: minimum, mode: mode) { clearProposals() }
-    }
-
     func configure(_ kg: Int, mode: String = "Standard", version: Int) {
-        guard validPage(version), radio.idle, !editingMode, !pressing,
-              selectedMode == mode, radio.mode == mode, selectedKG == kg, kg != radio.kg,
-              radio.trialVerified, P1Wire.range(forMode: mode)?.contains(kg) == true,
+        guard validPage(version), radio.connected, radio.idle, !editingMode, !pressing,
+              selectedMode == mode, selectedKG == kg, mode != radio.mode || kg != radio.kg,
+              P1Wire.range(forMode: mode)?.contains(kg) == true,
               radio.canConfigure(kg: kg, mode: mode) else { return }
         epoch &+= 1
         cancelEdit()
-        afterTrial = nil
-        stopCheck = .none
         configuring = Proposal(mode: mode, kg: kg)
         if !radio.configure(kg: kg, mode: mode) { clearProposals() }
     }
 
-    func start(_ kg: Int, mode: String = "Standard", trial: Bool, version: Int, target: Int? = nil) {
-        guard validPage(version), radio.idle, !editingMode, radio.mode == mode,
-              selectedMode == mode, radio.kg == kg, let working = selectedKG,
-              target == nil || working == target,
-              let range = P1Wire.range(forMode: mode), range.contains(working),
-              trial ? (trialLoad == kg) : (working == kg && radio.trialVerified && radio.canStart)
-        else { return }
+    func start(_ kg: Int, mode: String = "Standard", version: Int) {
+        guard validPage(version), radio.connected, radio.idle, !editingMode, radio.canStart,
+              radio.mode == mode, radio.kg == kg, selectedMode == mode, selectedKG == kg,
+              P1Wire.range(forMode: mode)?.contains(kg) == true else { return }
         epoch &+= 1
-        // The radio may synchronously publish a busy state and clear the
-        // transient Crown edit. Preserve the chosen target before that callback.
-        afterTrial = trial ? Proposal(mode: mode, kg: working) : nil
-        stopCheck = trial ? .checking : .none
         cancelEdit()
-        if !radio.start(kg: kg, mode: mode, trial: trial) && trial {
-            stopCheck = .retry
-            objectWillChange.send()
-        }
+        _ = radio.start(kg: kg, mode: mode)
     }
 
     func record(id: UUID?, at end: Date, reps: Int, kg: Int?, rir: String?, mode: String) {
@@ -386,17 +325,13 @@ private struct P1Wrist: View {
     private var effort: some View {
         let count = session.displayedReps
         let target = book.next?.reps
-        let trial = radio.trialRunning || session.stopCheck == .checking
-        let title = radio.trialRunning ? "Premi Stop ora" :
-            (trial ? "Verifica Stop" : (radio.running ? exercise : "Conferma P1 Max"))
+        let title = radio.running ? exercise : "Conferma P1 Max"
         let kg = radio.kg.map { "\($0) kg/cavo" } ?? "Attendo la P1 Max"
         let estimated = radio.provisionalReps && count != nil
         let fraction = target.flatMap { goal in count.map { Double($0) / Double(goal) } }
-        return P1Dial(series: trial ? "Prova Stop" : series, title: title,
-                      value: (trial ? radio.kg : count).map(String.init) ?? "–",
-                      suffix: trial ? "" : target.map { "/\($0)" } ?? "",
-                      detail: trial ? "kg/cavo" : (estimated ? "Stima · " + kg : kg),
-                      fraction: trial ? nil : fraction,
+        return P1Dial(series: series, title: title, value: count.map(String.init) ?? "–",
+                      suffix: target.map { "/\($0)" } ?? "",
+                      detail: estimated ? "Stima · " + kg : kg, fraction: fraction,
                       action: radio.canStop ? .stop : .hint("Stop sulla P1 Max")) {
             if radio.canStop { radio.stop() }
         }
@@ -441,7 +376,6 @@ private struct P1Wrist: View {
         let confirmed = radio.connected && selected == radio.kg && mode == radio.mode
         let unit = mode == "Speed" || mode == "Chain" ? "kg max/cavo" :
             (mode == "Eccentric" ? "kg in discesa/cavo" : "kg/cavo")
-        var heading = series
         var detail = unit + (book.next.map { " · " + $0.exercise } ?? "")
         var action: P1Dial.Action = .hint("Controlla la P1 Max")
         var send: () -> Void = {}
@@ -457,29 +391,20 @@ private struct P1Wrist: View {
             if !range.contains(kg) {
                 detail = "Minimo \(range.lowerBound) kg/cavo"
                 action = .hint("Regola con la Crown")
-            } else if session.changedMode || !radio.trialVerified {
-                detail = "Obiettivo · " + unit
-                if let minimum = session.trialLoad {
-                    if session.stopCheck == .retry { heading = "Riprova Stop" }
-                    action = .hold(minimum, trial: true)
-                    send = { session.start(minimum, mode: mode, trial: true, version: stamp, target: kg) }
-                } else if radio.canConfigure(kg: range.lowerBound, mode: mode) {
-                    action = .button("Prepara prova · \(range.lowerBound) kg", "checkmark")
-                    send = { session.prepare(mode, target: kg, version: stamp) }
-                }
             } else if !confirmed {
-                detail = session.stopCheck == .passed ? "kg/cavo · Stop verificato" : unit + " · proposta"
+                detail = unit + " · proposta"
                 if radio.canConfigure(kg: kg, mode: mode) {
                     action = .button("Imposta \(kg) kg", "checkmark")
                     send = { session.configure(kg, mode: mode, version: stamp) }
                 }
             } else if radio.canStart {
-                if session.stopCheck == .passed { detail = "Stop OK · Ruota per kg" }
-                action = .hold(kg, trial: false)
-                send = { session.start(kg, mode: mode, trial: false, version: stamp) }
+                action = .hold(kg)
+                send = { session.start(kg, mode: mode, version: stamp) }
+            } else {
+                action = .hint("Ferma i cavi")
             }
         }
-        var dial = P1Dial(series: heading, title: modeTitle(mode), value: selected.map(String.init) ?? "–",
+        var dial = P1Dial(series: series, title: modeTitle(mode), value: selected.map(String.init) ?? "–",
                           detail: detail, fraction: selected.map { Double($0) / 75.0 },
                           action: action, perform: send)
         dial.version = stamp

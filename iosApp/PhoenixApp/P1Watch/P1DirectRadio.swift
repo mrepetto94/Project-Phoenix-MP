@@ -20,12 +20,9 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     var connected: Bool { central != nil && engine.connected }
     var fresh: Bool { engine.fresh(at: now) }
     var idle: Bool { engine.idle && fresh && !closing }
-    var canTrial: Bool { !closing && engine.canTrial(at: now) }
     var canConfigure: Bool { !closing && engine.canConfigure(at: now) }
-    var canStart: Bool { !closing && engine.canStart(at: now) }
+    var canStart: Bool { !closing && !uncertain && saved.isEmpty && engine.canStart(at: now) }
     var canStop: Bool { engine.canStop }
-    var trialVerified: Bool { fresh && !closing && engine.trialVerified }
-    var trialRunning: Bool { fresh && engine.trialRunning }
     var busy: Bool { engine.busy || closing }
     var running: Bool { engine.running && fresh }
     var settling: Bool { engine.settling }
@@ -72,7 +69,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
         engine.cancelIntent()
         if engine.ownsResistance {
             closing = true
-            engine.stop(at: now, deliberate: false)
+            engine.stop(at: now)
             pump()
         } else {
             finish(failure: false)
@@ -109,14 +106,14 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     }
 
     @discardableResult
-    func start(kg: Int, mode: String, trial: Bool) -> Bool {
-        guard !closing, engine.start(kg: kg, mode: mode, trial: trial, at: now) else { return false }
+    func start(kg: Int, mode: String) -> Bool {
+        guard canStart, engine.start(kg: kg, mode: mode, at: now) else { return false }
         pump()
         return true
     }
 
     func stop() {
-        engine.stop(at: now, deliberate: !closing)
+        engine.stop(at: now)
         pump()
     }
 
@@ -129,8 +126,8 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     }
 
     private func publish() {
-        let new = Display(flags: [connecting, connected, idle, canTrial, canConfigure, canStart,
-                                  canStop, trialVerified, trialRunning, busy, running, settling,
+        let new = Display(flags: [connecting, connected, idle, canConfigure, canStart,
+                                  canStop, busy, running, settling,
                                   failed, uncertain, fresh, provisionalReps], kg: kg, mode: mode, reps: reps,
                           setID: completed?.id)
         guard displayed != new else { return }
@@ -211,7 +208,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
         // release path to run. A broken notification stream cannot arm a set.
         if engine.ownsResistance, peer?.state == .connected, stage == .ready {
             closing = true
-            engine.stop(at: now, deliberate: false)
+            engine.stop(at: now)
             pump()
         } else {
             finish(failure: true)
