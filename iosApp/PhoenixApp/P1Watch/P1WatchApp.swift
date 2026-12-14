@@ -71,12 +71,26 @@ private final class Session: ObservableObject {
         objectWillChange.send()
     }
 
+    private func validContext(_ version: Int) -> Bool {
+        version == epoch && active && !saveFailed && !diary.storageUnavailable &&
+            (diary.restEnd.map { $0 <= Date() } ?? true) && radio.completed == nil &&
+            !radio.uncertain && diary.next?.bodyweight != true && !diary.finished && manual == nil &&
+            (diary.next?.kg.map { (2...10).contains($0) } ?? true)
+    }
+
+    func configure(_ kg: Int, version: Int) {
+        guard validContext(version), radio.canConfigure else { return }
+        if radio.trialVerified {
+            let selected = diary.next?.kg ?? choice.map { Int($0.rounded()) }
+            guard selected == kg else { return }
+        } else if kg != 2 { return }
+        _ = radio.configure(kg: kg)
+    }
+
     func start(_ kg: Int, trial: Bool, version: Int) {
-        guard version == epoch, active, !saveFailed, !diary.storageUnavailable,
-              diary.restEnd.map({ $0 <= Date() }) ?? true, radio.completed == nil,
-              diary.next?.bodyweight != true, !diary.finished, manual == nil,
-              radio.kg == kg, choice.map({ Int($0.rounded()) == kg }) ?? true,
-              diary.next?.kg.map({ (2...10).contains($0) }) ?? true else { return }
+        guard validContext(version), radio.kg == kg,
+              choice.map({ Int($0.rounded()) == kg }) ?? true,
+              trial ? kg == 2 : (diary.next?.kg ?? kg) == kg else { return }
         _ = radio.start(kg: kg, trial: trial)
     }
 
@@ -208,6 +222,7 @@ private struct P1Wrist: View {
     }
 
     @ViewBuilder private var training: some View {
+        let stamp = session.epoch
         if !radio.connected {
             if book.next?.bodyweight != true {
                 if radio.failed { Text("P1 Max non disponibile. Scollega le altre app.").font(.footnote) }
@@ -227,15 +242,19 @@ private struct P1Wrist: View {
                 Text("Stop fisico a portata di mano").font(.caption2)
                 hold(2, trial: true)
             } else if radio.canConfigure {
-                Button("Imposta 2 kg/cavo") { _ = radio.configure(kg: 2) }
+                Button("Imposta 2 kg/cavo") { session.configure(2, version: stamp) }
             }
         } else if let kg = radio.kg {
-            CrownReading(choice: $session.choice, measured: kg, bounds: 2...10, unit: "kg/cavo",
-                         label: "Chilogrammi per cavo", editable: radio.canConfigure && session.active,
-                         frozen: session.pressing)
-            let chosen = session.choice.map { Int($0.rounded()) } ?? kg
+            if book.next?.kg != nil {
+                Reading(value: kg, unit: "kg/cavo")
+            } else {
+                CrownReading(choice: $session.choice, measured: kg, bounds: 2...10, unit: "kg/cavo",
+                             label: "Chilogrammi per cavo", editable: radio.canConfigure && session.active,
+                             frozen: session.pressing)
+            }
+            let chosen = book.next?.kg ?? session.choice.map { Int($0.rounded()) } ?? kg
             if chosen != kg {
-                Button("Imposta \(chosen) kg/cavo") { _ = radio.configure(kg: chosen) }
+                Button("Imposta \(chosen) kg/cavo") { session.configure(chosen, version: stamp) }
                     .disabled(!radio.canConfigure)
             } else if radio.canStart {
                 hold(kg, trial: false)
@@ -339,7 +358,7 @@ private struct Rest: View {
                     }
                 }
             }
-            Button(step == 0 || (bodyweight && step == 1) ? "Annulla" : "Indietro") {
+            Button(step == 0 || (bodyweight && step == 1) ? "Annulla" : (step == 2 ? "Correggi" : "Indietro")) {
                 if step > 0 && !(bodyweight && step == 1) { step -= 1 }
                 else if sample != nil { discard = true }
                 else { session.manual = nil; session.saveFailed = false }
@@ -351,7 +370,9 @@ private struct Rest: View {
                 session.saveFailed = false
             }
         }
-        .onAppear { if sample?.kg != nil { step = 1 } }
+        .onAppear {
+            if sample?.kg != nil { step = sample?.reps == nil ? 1 : 2 }
+        }
     }
 }
 
@@ -425,7 +446,9 @@ private struct CrownReading: View {
     var frozen = false
     @FocusState private var focused: Bool
 
-    private var raw: Double { choice ?? Double(min(bounds.upperBound, max(bounds.lowerBound, measured ?? bounds.lowerBound))) }
+    private var raw: Double {
+        choice ?? Double(min(bounds.upperBound, max(bounds.lowerBound, measured ?? bounds.lowerBound)))
+    }
     private var value: Int? { choice.map { Int($0.rounded()) } ?? measured }
     private var canEdit: Bool { editable && !frozen }
 

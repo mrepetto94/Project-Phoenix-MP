@@ -26,6 +26,29 @@ private object WristClock : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
     override fun read(): Long = elapsedRealtimeMillis()
 }
 
+// After a pause the Ultra may already own the machine. Leave the diary and
+// any outstanding review open. Only the explicit Connect action reclaims BLE.
+internal fun P1Wrist.phoneLifecycle(
+    event: Lifecycle.Event, allowHandoff: Boolean, open: () -> Unit, close: () -> Unit,
+) {
+    fun release() {
+        close()
+        if (!day.manual) {
+            day.manual = true
+            day.menu = false
+        }
+    }
+    when (event) {
+        Lifecycle.Event.ON_PAUSE -> if (!allowHandoff || !pauseForWatch()) release()
+        Lifecycle.Event.ON_RESUME -> {
+            if (!resumeOnPhone()) release()
+            if (!day.manual && !day.uncertain) open()
+        }
+        Lifecycle.Event.ON_DESTROY -> close()
+        else -> Unit
+    }
+}
+
 /** Default path has no command channel. Entering the separate remote closes the
  * observer first, then the remote establishes its own verified connection. */
 @Composable
@@ -237,18 +260,7 @@ internal fun P1TrainingScreen(
             reset()
         }
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    // Only an already verified native session can remain open.
-                    if (!watch || link?.isActive != true || !wrist.pauseForWatch()) close()
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (!wrist.resumeOnPhone()) close()
-                    open()
-                }
-                Lifecycle.Event.ON_DESTROY -> close()
-                else -> Unit
-            }
+            wrist.phoneLifecycle(event, watch && link?.isActive == true, ::open, ::close)
         }
         lifecycle.addObserver(observer)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) open()

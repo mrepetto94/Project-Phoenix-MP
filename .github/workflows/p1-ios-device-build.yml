@@ -73,6 +73,7 @@ jobs:
           bash scripts/test-p1-bridge.sh
           bash scripts/test-p1-diary.sh
           bash scripts/test-p1-direct-radio.sh
+          bash scripts/test-p1-solo.sh
       - name: Build and check the watchOS companion
         run: |
           set -euo pipefail

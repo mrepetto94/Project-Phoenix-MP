@@ -3,6 +3,7 @@ package com.devil.phoenixproject.presentation.screen
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import com.devil.phoenixproject.data.ble.*
 import com.devil.phoenixproject.testutil.saveScreen
 import com.devil.phoenixproject.testutil.setScreen
@@ -149,6 +150,40 @@ class P1DailyErgonomicsTest {
             assertEquals(28, set.kg)
             assertEquals(10, set.reps)
         }
+    }
+
+    @Test fun unlockingAfterAPhoneSessionKeepsReviewAndRequiresExplicitReconnect() {
+        val wrist = P1Wrist(state, TestTimeSource())
+        var opens = 0
+        fun event(value: Lifecycle.Event) {
+            wrist.phoneLifecycle(value, allowHandoff = true, open = { opens++ }, close = {
+                wrist.close()
+                state.disconnected()
+            })
+        }
+        event(Lifecycle.Event.ON_RESUME)
+        assertEquals(1, opens)
+        state.manualEntry(1_000L)
+        val review = requireNotNull(state.review)
+        review.setReps("9")
+        review.setKg("5")
+        event(Lifecycle.Event.ON_PAUSE)
+        repeat(2) { event(Lifecycle.Event.ON_RESUME) }
+        assertEquals(1, opens)
+        check(state.manual && !state.linked && state.safe && state.review === review)
+        assertEquals(9, review.reps)
+        rule.setScreen(ThemeMode.DARK) {
+            P1DailyPanel(state, {}, {
+                state.manual = false
+                event(Lifecycle.Event.ON_RESUME)
+            }, {}, {}, wrist) {}
+        }
+        rule.onNodeWithContentDescription("RIR 2").performScrollTo().assertIsEnabled()
+        rule.runOnIdle { state.review = null; state.uncertain = true }
+        rule.onNodeWithText("Ho verificato che è ferma").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, opens) }
+        rule.onNodeWithText("Connetti P1 Max").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(2, opens) }
     }
 
     @Test fun theLargeNumberComesFromTheMachineAndDisappearsWhenReadbackIsLost() {

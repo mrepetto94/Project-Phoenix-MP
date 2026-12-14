@@ -195,7 +195,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
         failed = failure
         uncertain = uncertain || engine.ambiguous
         if uncertain { UserDefaults.standard.set(true, forKey: Self.unresolvedKey) }
-        saved = saved ?? engine.completed
+        saved = saved ?? engine.reviewOnDisconnect
         engine = P1RadioEngine()
         closing = false
         publish()

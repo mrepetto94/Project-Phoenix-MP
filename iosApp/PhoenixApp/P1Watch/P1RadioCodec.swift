@@ -183,6 +183,14 @@ struct P1RadioEngine {
     }
     var busy: Bool { intent != nil || configuring != nil || stopping || (run != nil && !running) }
     var settling: Bool { effort?.end != nil }
+    // A wrist drop can end the link during the six-second counter window.
+    // Keep the measured load only after bilateral idle. Require actual reps.
+    var reviewOnDisconnect: P1RadioSet? {
+        if let completed { return completed }
+        guard let effort, let endedAt = effort.endedAt else { return nil }
+        return P1RadioSet(id: UUID(), kg: effort.origin.kg, reps: nil,
+                          mode: effort.origin.mode, endedAt: endedAt)
+    }
     var kg: Int? { last?.kg }
     var mode: String? { last?.mode }
     var reps: Int? { effort?.reps ?? completed?.reps }

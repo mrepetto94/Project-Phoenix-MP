@@ -135,13 +135,17 @@ do {
     x.send(start)
     x.send(poll, then: sample(8,4,10,9))
     verify(x.radio.reps == nil, "asymmetry")
+    verify(x.radio.reviewOnDisconnect == nil, "still running")
     x.radio.stop(at:x.time+8, deliberate:true)
     x.send(stop, then: ack)
     x.send(poll, then:sample(8,2,10,9))
     x.send(poll, then:sample(8,2,10,9))
     verify(x.radio.completed == nil && x.radio.settling, "early completion")
+    let early = x.radio.reviewOnDisconnect
+    verify(early?.kg == 8 && early?.reps == nil, "background during late counters")
     for _ in 0..<21 { x.send(poll, then:sample(8,2,10,10)) }
     verify(x.radio.completed?.reps == 10 && x.radio.completed?.kg == 8, "late counter")
+    verify(x.radio.reviewOnDisconnect == x.radio.completed, "completed review preserved")
     verify(!x.radio.canStart(at:x.time+8), "unreviewed set")
     x.radio.consume(id:x.radio.completed!.id)
     verify(x.radio.completed == nil, "consumed")

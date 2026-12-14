@@ -302,7 +302,7 @@ internal fun P1DailyPanel(
                 Caption(stringResource(Res.string.p1_stop_warning), true)
                 Action(stringResource(Res.string.p1_day_idle), primary = true) {
                     state.uncertain = false
-                    onRetry()
+                    if (!state.manual) onRetry()
                 }
             }
             "menu" -> options()
