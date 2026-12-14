@@ -170,7 +170,9 @@
     <string name="p1_day_no_rir">Ohne RIR speichern</string>
     <string name="p1_day_done">Satz beendet</string>
     <string name="p1_day_manual">Manuell fortfahren</string>
-    <string name="p1_watch_enable">Watch-Steuerung aktivieren</string>
+    <string name="p1_phone_enable">Mit dem iPhone steuern</string>
+    <string name="p1_phone_apply">%1$d kg pro Seil einstellen</string>
+    <string name="p1_phone_hold">Zum Starten halten · %1$d kg/Seil</string>
     <string name="p1_watch_disable">Gerät direkt bedienen</string>
     <string name="p1_watch_armed">Apple Watch · Stopp geprüft</string>
     <string name="p1_watch_intro">Standard · 2–10 kg pro Seil</string>
@@ -183,7 +185,7 @@
     <string name="p1_watch_open">Öffne P1 Max auf der Watch. Halte dein iPhone in der Nähe.</string>
     <string name="p1_watch_native">Digital Crown · Gewicht auf der Watch bestätigen.</string>
     <string name="p1_watch_hint">Watch-Steuerung aktivieren</string>
-    <string name="p1_day_live">Apple Watch</string>
+    <string name="p1_day_live">Live-Aktivität</string>
     <string name="p1_day_remote">Phoenix-Fernbedienung</string>
     <string name="p1_day_connect">Daily Coach verbinden</string>
     <string name="p1_day_pending">Code auf dem Server prüfen</string>
@@ -200,7 +202,7 @@
     <string name="p1_day_load">Kg pro Seil</string>
     <string name="p1_day_status">Warten auf die P1 Max</string>
     <string name="p1_day_skipped">Satz nicht erkannt. Trage ihn manuell ein.</string>
-    <string name="p1_day_watch_hint">Dein Pausentimer bleibt auf der Uhr, wenn dein Gast dran ist.</string>
+    <string name="p1_day_watch_hint">Deine Pause läuft während des Gastsatzes weiter.</string>
     <string name="p1_day_next">Nächster Satz</string>
     <string name="p1_day_local">Lokales Tagebuch</string>
     <string name="p1_day_copy">Zusammenfassung kopieren</string>

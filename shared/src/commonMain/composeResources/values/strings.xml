@@ -159,7 +159,9 @@
     <string name="p1_day_no_rir">Save without RIR</string>
     <string name="p1_day_done">Set finished</string>
     <string name="p1_day_manual">Continue manually</string>
-    <string name="p1_watch_enable">Enable Watch controls</string>
+    <string name="p1_phone_enable">iPhone controls</string>
+    <string name="p1_phone_apply">Set %1$d kg per cable</string>
+    <string name="p1_phone_hold">Hold to start · %1$d kg per cable</string>
     <string name="p1_watch_disable">Use machine controls</string>
     <string name="p1_watch_armed">Apple Watch · Stop verified</string>
     <string name="p1_watch_intro">Standard · 2–10 kg per cable</string>
@@ -172,7 +174,7 @@
     <string name="p1_watch_open">Open P1 Max on Apple Watch. Keep your iPhone nearby.</string>
     <string name="p1_watch_native">Digital Crown · Confirm the weight on your watch.</string>
     <string name="p1_watch_hint">Enable Watch controls</string>
-    <string name="p1_day_live">Apple Watch</string>
+    <string name="p1_day_live">Live Activity</string>
     <string name="p1_day_remote">Phoenix remote</string>
     <string name="p1_day_connect">Connect Daily Coach</string>
     <string name="p1_day_pending">Verify the code on the server</string>
@@ -189,7 +191,7 @@
     <string name="p1_day_load">Kg per cable</string>
     <string name="p1_day_status">Waiting for the P1 Max</string>
     <string name="p1_day_skipped">Set not detected. Log it manually.</string>
-    <string name="p1_day_watch_hint">Your rest timer stays on your wrist during the guest’s turn.</string>
+    <string name="p1_day_watch_hint">Your rest timer continues during your guest’s turn.</string>
     <string name="p1_day_next">Next set</string>
     <string name="p1_day_local">Local log</string>
     <string name="p1_day_copy">Copy summary</string>

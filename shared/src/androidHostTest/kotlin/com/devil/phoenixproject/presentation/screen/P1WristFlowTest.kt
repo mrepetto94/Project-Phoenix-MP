@@ -94,6 +94,7 @@ class P1WristFlowTest {
     private class Flow(
         private val scope: TestScope,
         plan: P1Day = P1Day("2026-12-13", "pull", "Pull", List(2) { P1Prescription("Row", 10, 8, 30) }),
+        private val phoneOnly: Boolean = false,
     ) {
         private val labels = P1WristLabels("Free", "kg/cavo", "Enable", "Check", "Stop on machine")
         private val tracker = InnodigymP1Observer()
@@ -112,8 +113,8 @@ class P1WristFlowTest {
             // connection still has to prove its own release path.
             day.linked = true
             day.idle = true
-            watch(true)
-            wrist.enable()
+            if (!phoneOnly) watch(true)
+            wrist.enable(onPhone = phoneOnly)
             day.disconnected()
             wrist.begin()
         }
@@ -172,7 +173,7 @@ class P1WristFlowTest {
             assertTrue(wrist.stop())
             advance(1_500)
             assertTrue(wrist.armed)
-            assertEquals("2", state()["kg"])
+            if (phoneOnly) assertEquals(2, day.load?.kg) else assertEquals("2", state()["kg"])
             assertTrue(day.owner.log.sets.isEmpty())
         }
 
@@ -228,6 +229,38 @@ class P1WristFlowTest {
             actions.close()
             job.join()
         }
+    }
+
+    @Test fun phoneTrainsWithoutAWristAndNeitherConfigurationNorRestCanStartASet() = runTest {
+        val f = Flow(this, phoneOnly = true)
+        f.phoneTrial()
+        assertTrue(f.wrist.status.isEmpty())
+        val check = assertNotNull(f.wrist.phoneGrant())
+        assertFalse(f.wrist.phoneStart(check)) // The plan requires 8, not the 2 kg verification.
+        assertTrue(f.wrist.phoneLoad(check, 8))
+        f.advance(1_500)
+        assertEquals(listOf("start 2", "stop", "load 8"), f.radio.writes)
+        for (index in 0..1) {
+            val current = assertNotNull(f.wrist.phoneGrant())
+            assertTrue(f.wrist.phoneStart(current))
+            f.advance(1_500)
+            assertTrue(f.wrist.stopAvailable)
+            repeat(10) { f.radio.counter++; f.advance(1_200) }
+            assertTrue(f.wrist.stop())
+            f.advance(7_500)
+            val result = assertNotNull(f.day.draft("2", "Free")?.observed)
+            assertEquals(10, result.reps)
+            assertEquals(8, result.kg)
+            f.day.owner.append(result)
+            f.day.pending = null
+            f.day.review = null
+            assertNull(f.wrist.phoneGrant())
+            if (index == 0) f.advance(30_000)
+            assertFalse(f.wrist.phoneStart(current))
+        }
+        assertTrue(f.day.owner.log.complete)
+        assertEquals(listOf("start 2", "stop", "load 8", "start 8", "stop", "start 8", "stop"), f.radio.writes)
+        f.finish()
     }
 
     @Test fun onlyADeliberateLiveWatchStopAndConfirmedReleaseUnlockTheSquat() = runTest {

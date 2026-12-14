@@ -37,7 +37,7 @@ jobs:
     runs-on: ${{ startsWith(github.event.head_commit.message, '[p1-macos15]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 150
     env:
-      P1_BUILD: '2025122923'
+      P1_BUILD: '2025122924'
       P1_BUNDLE: com.devil.phoenixproject.p1diagnostics
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -71,6 +71,8 @@ jobs:
         run: |
           bash scripts/test-p1-watch.sh
           bash scripts/test-p1-bridge.sh
+          bash scripts/test-p1-diary.sh
+          bash scripts/test-p1-direct-radio.sh
       - name: Build and check the watchOS companion
         run: |
           set -euo pipefail
@@ -85,6 +87,8 @@ jobs:
           test -s "$watch/P1Watch"
           test -s "$watch/Assets.car"
           test "$(/usr/libexec/PlistBuddy -c 'Print :WKApplication' "$watch/Info.plist")" = true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :WKSupportsRunningWithoutiOSApp' "$watch/Info.plist")" = true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' "$watch/Info.plist")" = bluetooth-central
           test "$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$watch/Info.plist")" = "$P1_BUNDLE"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$watch/Info.plist")" = "$P1_BUNDLE.watchkitapp"
       - name: Reuse an identical iOS framework and matching resources

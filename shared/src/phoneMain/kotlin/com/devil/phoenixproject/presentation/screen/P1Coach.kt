@@ -13,6 +13,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 
 internal expect fun p1DeviceToken(profile: String): String?
 internal expect fun p1PairCode(token: String): String
@@ -93,6 +96,7 @@ internal class P1Coach(
 ) {
     private val prefix = "p1.coach.v1.$profile."
     private val queue = prefix + "pending."
+    private val revoked = prefix + "watch.revoked"
     val available get() = endpoint?.startsWith("https://") == true && profile.isNotBlank()
     val paired get() = prefs.getBoolean(prefix + "paired", false)
     val waiting get() = prefs.keys.any { it.startsWith(queue) }
@@ -102,6 +106,24 @@ internal class P1Coach(
     fun latest(): P1DayLog? = runCatching {
         p1Json.decodeFromString<P1DayLog>(prefs.getString(prefix + "last", ""))
     }.getOrNull()
+    // Export typed data only, never the raw settings, queue, credentials or a
+    // partially recorded workout. A locked phone must not prompt for a key.
+    fun watchSeed(allowed: () -> Boolean): Map<String, String> {
+        fun current() = allowed() && isOwner() && profile.isNotBlank() &&
+            prefs.getStringOrNull("p1.activity.primary") == profile && paired &&
+            !prefs.getBoolean(revoked, false) && !waiting &&
+            Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString() == today
+        if (!current()) return emptyMap()
+        val plan = cachedPlan() ?: return emptyMap()
+        val last = latest()?.takeIf { it.date == today }
+        if (last != null && !last.complete && last.sets.isNotEmpty()) return emptyMap()
+        val completed = last?.takeIf { it.complete && it.sets.isNotEmpty() && plan.matches(it) }
+        if (completed == null && activePlan() != plan) return emptyMap()
+        val fields = mutableMapOf("planJSON" to p1Json.encodeToString(plan))
+        if (completed != null) fields["completedJSON"] = p1Json.encodeToString(completed)
+        return if (current()) fields else emptyMap()
+    }
+
     private fun resume(date: String): P1Resume? = runCatching {
         p1Json.decodeFromString<P1Resume>(prefs.getString(prefix + "resume", "")).takeIf { it.date == date }
     }.getOrNull()
@@ -168,6 +190,7 @@ internal class P1Coach(
                 val result = client().post("$root/pair") { bearerAuth(bearer) }
                 if (!isOwner()) return@withLock P1Sync.Offline
                 if (result.status.value == 202) {
+                    prefs.putBoolean(revoked, true)
                     val code = p1PairCode(bearer)
                     check(code.length == 8 && p1Json.parseToJsonElement(result.bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content == code)
                     return@withLock P1Sync.Pair(code)
@@ -184,7 +207,10 @@ internal class P1Coach(
                     contentType(ContentType.Application.Json)
                     setBody(payload)
                 }
-                if (result.status.value == 401) return@withLock P1Sync.Unpaired
+                if (result.status.value == 401) {
+                    prefs.putBoolean(revoked, true)
+                    return@withLock P1Sync.Unpaired
+                }
                 check(result.status.value == 200)
                 val receipt = p1Json.parseToJsonElement(result.bodyAsText()).jsonObject
                 check(receipt["id"]?.jsonPrimitive?.content == data.id &&
@@ -208,9 +234,13 @@ internal class P1Coach(
                     preserveLegacySession()
                     prefs.remove(prefix + "plan")
                 }
-                401 -> return@withLock P1Sync.Unpaired
+                401 -> {
+                    prefs.putBoolean(revoked, true)
+                    return@withLock P1Sync.Unpaired
+                }
                 else -> return@withLock P1Sync.Failed
             }
+            if (isOwner() && paired) prefs.remove(revoked)
             P1Sync.Ok
         } catch (e: CancellationException) {
             throw e

@@ -571,6 +571,7 @@
 				CURRENT_PROJECT_VERSION = 2025122901;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "P1 Max";
+				INFOPLIST_FILE = "P1Watch-Info.plist";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PHOENIX_APP_BUNDLE_ID)";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -595,6 +596,7 @@
 				CURRENT_PROJECT_VERSION = 2025122901;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "P1 Max";
+				INFOPLIST_FILE = "P1Watch-Info.plist";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PHOENIX_APP_BUNDLE_ID)";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";

@@ -18,7 +18,28 @@ final class WCSession {
     var isPaired = true
     var isWatchAppInstalled = true
     var isReachable = true
+    var applicationContext = [String: Any]()
+    var contextWrites = 0
+    func updateApplicationContext(_ data: [String: Any]) throws {
+        applicationContext = data
+        contextWrites += 1
+    }
     func activate() { activationState = .activated }
+}
+protocol P1WatchSeedObserver: AnyObject { func planChanged() }
+@MainActor
+final class P1WatchSeed {
+    static let shared = P1WatchSeed()
+    var seed = [String: String]()
+    var listener: P1WatchSeedObserver?
+    func observe(observer: P1WatchSeedObserver) { listener = observer }
+    func changed() async {
+        listener?.planChanged()
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+    func read() -> [String: String] { seed }
 }
 @MainActor
 final class UIApplication {
@@ -80,6 +101,41 @@ final class Simulation: NSObject {
         if action == "save" { msg["reps"] = "10"; msg["rir"] = "2" }
         return msg
     }
+    func offlinePlan() async {
+        let request = ["action": "dailyPlan"]
+        let seed = P1WatchSeed.shared
+        check(await send(request).isEmpty, "Unexpected plan without active owner")
+        seed.seed = ["planJSON": #"{"id":"squat"}"#]
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        check(radio.applicationContext as? Fields == seed.seed, "Plan not published on activation")
+        let writes = radio.contextWrites
+        await seed.changed()
+        check(radio.contextWrites == writes, "Unchanged context published twice")
+        app.applicationState = .background
+        check(await send(request) == seed.seed, "Locked phone could not supply the daily plan")
+        check(await send(["action": "dailyPlan", "kg": "8"]).isEmpty, "Plan request accepted extra fields")
+        seed.seed = ["completedJSON": #"{"complete":true}"#]
+        radio.isReachable = false
+        await seed.changed()
+        check(radio.applicationContext as? Fields == seed.seed, "Offline Watch lost completion context")
+        radio.isReachable = true
+        check(await send(request) == seed.seed, "Completion missing from handshake")
+        radio.isPaired = false
+        check(await send(request).isEmpty, "Plan leaked to an unpaired Watch")
+        radio.isPaired = true
+        radio.isWatchAppInstalled = false
+        check(await send(request).isEmpty, "Plan leaked to an uninstalled Watch")
+        radio.isWatchAppInstalled = true
+        seed.seed = ["token": "invalid", "planJSON": "{}"]
+        check(await send(request).isEmpty, "Unexpected fields in seed")
+        seed.seed = ["planJSON": String(repeating: "x", count: 65536)]
+        check(await send(request).isEmpty, "Oversized payload admitted")
+        seed.seed = [:]
+        await seed.changed()
+        check(radio.applicationContext.isEmpty, "Revoked owner retained application context")
+        check(sent.isEmpty, "Reading a plan reached the trainer")
+        app.applicationState = .active
+    }
     func verification() async {
         current = ["phase": "busy", "token": "prepare", "armed": "0", "preflight": "1",
                    "kg": "8", "canCheckLoad": "1", "canCheckStart": "0", "canStop": "0"]
@@ -137,6 +193,7 @@ final class Simulation: NSObject {
         center.addObserver(self, selector: #selector(command(_:)), name: .init("P1Watch.command"), object: nil)
         defer { center.removeObserver(self) }
         bridge.install()
+        await offlinePlan()
         publish()
         let initial = await send()
         check(initial["phase"] == "idle" && reachable, "Foreground handshake")

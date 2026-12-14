@@ -164,10 +164,45 @@ private fun DailyRest(turn: P1Turn, left: Int) {
 }
 
 @Composable
+private fun PhoneSetControls(wrist: P1Wrist, grant: P1PhoneGrant) {
+    val range = InnodigymP1Mode.Standard.allowedKg
+    var selected by remember(grant) { mutableIntStateOf(grant.target ?: grant.kg) }
+    val editing = selected != grant.kg
+    if (grant.target == null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton({ selected-- }, Modifier.size(Spacing.huge), enabled = selected > range.first) {
+                Icon(Icons.Default.Remove, stringResource(Res.string.cd_decrease_weight))
+            }
+            Detail(
+                if (editing) stringResource(Res.string.p1_load_draft) + " · " + selected + " " +
+                    stringResource(Res.string.weight_kg_per_cable)
+                else stringResource(Res.string.p1_watch_intro),
+                Modifier.weight(1f),
+            )
+            FilledTonalIconButton({ selected++ }, Modifier.size(Spacing.huge), enabled = selected < range.last) {
+                Icon(Icons.Default.Add, stringResource(Res.string.cd_increase_weight))
+            }
+        }
+    }
+    if (editing) {
+        val shown = selected
+        Action(stringResource(Res.string.p1_phone_apply, shown), primary = true) {
+            if (selected == shown) wrist.phoneLoad(grant, shown)
+        }
+    } else {
+        key(grant) { PhoneStartHold(wrist, grant.revision, grant) }
+    }
+}
+
+@Composable
 private fun MachineLoad(state: P1DailyState, wrist: P1Wrist?, resting: Boolean, onControl: () -> Unit) {
     val data = state.load
     val prescribed = state.turn.next?.kg
     val mismatch = data == null || (prescribed != null && prescribed != data.kg)
+    val eligible = wrist != null && wrist.targetSupported && state.guestName.isEmpty() &&
+        data != null && data.mode == InnodigymP1Mode.Standard && data.mode.supportsKg(data.kg)
+    val local = wrist?.phoneGrant()
     // Only a current symmetrical readback occupies the large numeric slot.
     // During recovery the clock owns it, and the target stays labelled.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
@@ -178,11 +213,17 @@ private fun MachineLoad(state: P1DailyState, wrist: P1Wrist?, resting: Boolean, 
         } else if (data != null) {
             Detail(stringResource(Res.string.p1_reported_load, data.kg, data.mode.label()))
         }
-        if (mismatch) Caption(stringResource(Res.string.p1_day_mismatch), true)
+        if (mismatch && local == null) Caption(stringResource(Res.string.p1_day_mismatch), true)
     }
     if (resting) return
     if (wrist != null && !wrist.targetSupported) {
         Detail(stringResource(Res.string.p1_day_manual_load))
+    } else if (wrist?.phoneOnly == true) {
+        when {
+            local != null -> PhoneSetControls(wrist, local)
+            !eligible -> Detail(stringResource(Res.string.p1_day_device))
+            else -> Detail(stringResource(Res.string.p1_awaiting_machine))
+        }
     } else if (wrist?.armed == true) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
             Caption(stringResource(wrist.guide.title))
@@ -194,9 +235,8 @@ private fun MachineLoad(state: P1DailyState, wrist: P1Wrist?, resting: Boolean, 
                 else -> Unit
             }
         }
-    } else if (wrist != null && state.guestName.isEmpty()) {
-        if (wrist.guide == P1WatchGuide.LiveActivity) Detail(stringResource(Res.string.p1_watch_live))
-        Action(stringResource(Res.string.p1_watch_enable), primary = true, click = onControl)
+    } else if (eligible) {
+        Action(stringResource(Res.string.p1_phone_enable), primary = true, click = onControl)
     } else {
         Detail(stringResource(Res.string.p1_day_device))
     }
@@ -451,8 +491,13 @@ internal fun P1DailyOptions(
         return
     }
     if (wrist.enabled) {
-        Title(stringResource(wrist.guide.title))
-        Caption(stringResource(wrist.guide.hint))
+        if (wrist.phoneOnly) {
+            Title(stringResource(Res.string.p1_phone_enable))
+            Caption(stringResource(Res.string.p1_verified))
+        } else {
+            Title(stringResource(wrist.guide.title))
+            Caption(stringResource(wrist.guide.hint))
+        }
         Action(stringResource(Res.string.p1_watch_disable), !wrist.inFlight, click = onControl)
         return
     }
@@ -479,11 +524,6 @@ internal fun P1DailyOptions(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(Res.string.p1_day_live), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(watch, setWatch)
-    }
-    if (watch && wrist.targetSupported && wrist.status.isNotEmpty() && !state.manual && state.guestName.isEmpty() &&
-        !state.turn.finished && state.turn.next?.bodyweight != true) {
-        Action(stringResource(Res.string.p1_watch_enable), click = onControl)
-        Caption(stringResource(Res.string.p1_watch_intro))
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
         if (state.guest.index == 0) {
@@ -535,11 +575,18 @@ internal fun checkHoldReady(
 
 /** Single-touch hold. Recomposition for the same check must not restart the gesture. */
 @Composable
-private fun PhoneStopHold(wrist: P1Wrist, revision: String) {
+private fun PhoneStartHold(wrist: P1Wrist, revision: String, grant: P1PhoneGrant? = null) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val label = stringResource(Res.string.p1_watch_hold)
-    val confirm = stringResource(Res.string.p1_watch_confirm)
-    val cue = stringResource(Res.string.p1_watch_phone_check)
+    val label = if (grant == null) stringResource(Res.string.p1_watch_hold)
+        else stringResource(Res.string.p1_phone_hold, grant.kg)
+    val confirm = if (grant == null) stringResource(Res.string.p1_watch_confirm)
+        else stringResource(Res.string.p1_start_set) + " · " + grant.kg + " " +
+            stringResource(Res.string.weight_kg_per_cable)
+    val cue = if (grant == null) stringResource(Res.string.p1_watch_phone_check)
+        else stringResource(Res.string.p1_verified)
+    fun isCurrent(): Boolean = if (grant == null) {
+        wrist.checkRevision == revision && wrist.canCheckStart
+    } else wrist.phoneGrant() == grant
     var pressed by remember(wrist, revision) { mutableStateOf<TimeMark?>(null) }
     var accessible by remember(wrist, revision) { mutableStateOf<TimeMark?>(null) }
     var progress by remember(wrist, revision) { mutableFloatStateOf(0f) }
@@ -560,9 +607,10 @@ private fun PhoneStopHold(wrist: P1Wrist, revision: String) {
         }
     }
     fun confirmHold(start: TimeMark): Boolean =
-        checkHoldReady(start.elapsedNow().inWholeMilliseconds, revision, wrist.checkRevision,
-            wrist.canCheckStart, lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) &&
-            wrist.phoneCheckStart(revision)
+        checkHoldReady(start.elapsedNow().inWholeMilliseconds, revision,
+            grant?.revision ?: wrist.checkRevision, isCurrent(),
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) &&
+            (if (grant == null) wrist.phoneCheckStart(revision) else wrist.phoneStart(grant))
 
     val colors = MaterialTheme.colorScheme
     val text = if (accessible != null) confirm else label
@@ -593,8 +641,8 @@ private fun PhoneStopHold(wrist: P1Wrist, revision: String) {
             .pointerInput(wrist, revision, lifecycle) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    if (currentEvent.changes.size != 1 || !wrist.canCheckStart ||
-                        wrist.checkRevision != revision || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    if (currentEvent.changes.size != 1 || !isCurrent() ||
+                        !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                         return@awaitEachGesture
                     }
                     down.consume()
@@ -609,7 +657,7 @@ private fun PhoneStopHold(wrist: P1Wrist, revision: String) {
                                     touch.position.x !in 0f..size.width.toFloat() ||
                                     touch.position.y !in 0f..size.height.toFloat() ||
                                     (touch.position - down.position).getDistance() > viewConfiguration.touchSlop ||
-                                    !wrist.canCheckStart || wrist.checkRevision != revision) break
+                                    !isCurrent()) break
                                 if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) break
                             } while (true)
                             true
@@ -662,7 +710,7 @@ internal fun P1WatchCheck(wrist: P1Wrist, cancel: () -> Unit) {
             wrist.canCheckStart -> {
                 if (wrist.probe.checkFailed) Caption(stringResource(Res.string.p1_check_failed), true)
                 Caption(stringResource(Res.string.p1_watch_phone_check))
-                PhoneStopHold(wrist, revision)
+                PhoneStartHold(wrist, revision)
             }
             wrist.canCheckLoad -> {
                 P1MachineReadout(machine)

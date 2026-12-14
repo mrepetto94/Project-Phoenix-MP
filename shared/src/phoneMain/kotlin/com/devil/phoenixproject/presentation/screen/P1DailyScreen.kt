@@ -83,6 +83,11 @@ internal fun P1TrainingScreen(
     var watch by remember { mutableStateOf(prefs.getBoolean(activityKey, coach.available && firstProfile == originalProfile)) }
     var ownerRefreshPending by remember(coach) { mutableStateOf(false) }
     var waiting by remember(coach) { mutableStateOf(coach.paired && coach.waiting) }
+    P1WatchSeed.Bind(coach, inSession = true, revision = listOf(
+        syncing, waiting, state.guestTurn, state.guestName.isNotEmpty(), state.owner.index, state.saving,
+    )) {
+        !state.guestTurn && state.guestName.isEmpty() && !state.saving && state.pending == null
+    }
     fun mayFollowCoach() = followCoach && !wrist.enabled && !wrist.inFlight && state.owner.index == 0 &&
         !state.guestTurn && state.guestName.isEmpty() && !state.menu && !state.manual && !state.uncertain &&
         !state.missed && !state.saving && state.review == null && state.pending == null &&
@@ -194,7 +199,7 @@ internal fun P1TrainingScreen(
                         frame(sample)
                         // Physical activity, a handoff or a screen change
                         // between the opt-in tap and the poll revokes it.
-                        if (wrist.enabled && (!foreground() || !watch || !state.changeable ||
+                        if (wrist.enabled && (!foreground() || (!watch && !wrist.phoneOnly) || !state.changeable ||
                                 state.guestTurn || state.guestName.isNotEmpty() || state.turn.finished ||
                                 state.turn.next?.bodyweight == true)) wrist.close()
                     },
@@ -205,9 +210,12 @@ internal fun P1TrainingScreen(
                         }
                     },
                     controlIfReady = {
-                        if (wrist.enabled && foreground() && state.changeable && watch) {
+                        if (wrist.enabled && foreground() && state.changeable && (wrist.phoneOnly || watch)) {
                             tracker.reset() // The phone trial is never a training set.
-                            wrist.begin { watch && viewModel.isRoutineResumeProfileCurrent(originalProfile) }
+                            wrist.begin {
+                                if (wrist.phoneOnly) foreground()
+                                else watch && viewModel.isRoutineResumeProfileCurrent(originalProfile)
+                            }
                         } else null
                     },
                     requiresContinuousTelemetry = { wrist.retained },
@@ -260,8 +268,8 @@ internal fun P1TrainingScreen(
     val wristTarget = labels.target(owner)
     BindP1Wrist(wrist, watch, labels, { viewModel.isRoutineResumeProfileCurrent(originalProfile) }, ::save)
     DisposableEffect(Unit) { onDispose { endP1LiveActivity() } }
-    LaunchedEffect(watch, owner, owner.index, owner.until, wristExercise, wristTarget, state.uncertain) {
-        if (watch && !state.uncertain && !owner.finished)
+    LaunchedEffect(watch, wrist.phoneOnly, owner, owner.index, owner.until, wristExercise, wristTarget, state.uncertain) {
+        if (watch && !wrist.phoneOnly && !state.uncertain && !owner.finished)
             updateP1LiveActivity(wristExercise, wristTarget, owner.until)
         else endP1LiveActivity()
     }
@@ -271,8 +279,9 @@ internal fun P1TrainingScreen(
             wrist.close()
             state.menu = false
         } else {
-            if (!watch || !viewModel.isRoutineResumeProfileCurrent(originalProfile)) return
-            wrist.enable()
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                !viewModel.isRoutineResumeProfileCurrent(originalProfile)) return
+            wrist.enable(onPhone = true)
             if (!wrist.enabled) return
         }
         // The existing poll loop notices the opt-in. Closing the lease returns
@@ -282,8 +291,7 @@ internal fun P1TrainingScreen(
         P1WatchCheck(wrist, ::changeControl)
         return
     }
-    val control = wrist.takeIf { watch && it.status.isNotEmpty() }
-    P1DailyPanel(state, onDismiss, wrist = control, onControl = ::changeControl, onRetry = {
+    P1DailyPanel(state, onDismiss, wrist = wrist, onControl = ::changeControl, onRetry = {
         state.failure = null
         state.manual = false
         epoch++

@@ -30,6 +30,11 @@ internal data class P1WristLabels(
     }
 }
 
+/** Ephemeral and tied to a single screen, reading and set. Never serialized to a peer. */
+internal data class P1PhoneGrant(
+    val revision: String, val log: String, val index: Int, val kg: Int, val target: Int?,
+)
+
 /** The phone is authoritative. A Watch request is valid only for the specific
  * current set and machine readback. No persistent queue contains an action. */
 internal class P1Wrist(
@@ -53,6 +58,9 @@ internal class P1Wrist(
         }
     var enabled by mutableStateOf(false)
         private set
+    var phoneOnly by mutableStateOf(false)
+        private set
+    private var phoneRevision by mutableStateOf(generateUUID())
     var armed by mutableStateOf(false)
         private set
     var probe by mutableStateOf(P1WorkoutState(null, clock = clock, now = now))
@@ -72,7 +80,7 @@ internal class P1Wrist(
 
     // The Watch can be asleep during an iOS lifecycle transition. Reachability
     // is checked separately on *every* request and again just before writing.
-    val backgroundEligible get() = enabled && armed && commands != null && ownerCurrent() &&
+    val backgroundEligible get() = !phoneOnly && enabled && armed && commands != null && ownerCurrent() &&
         day.linked && !day.manual && !day.uncertain && !day.guestTurn && day.guestName.isEmpty() &&
         day.failure == null && status["paired"] == "1" && status["installed"] == "1"
 
@@ -107,10 +115,12 @@ internal class P1Wrist(
     val trialActive get() = preflight && (probe.active || probe.pending is InnodigymP1Action.StartAt)
     val targetSupported get() = day.owner.next?.kg?.let { InnodigymP1Mode.Standard.supportsKg(it) } ?: true
 
-    fun enable() {
-        if (!targetSupported || !day.changeable || day.manual || day.guestTurn || day.guestName.isNotEmpty() ||
+    fun enable(onPhone: Boolean = false) {
+        if (enabled || !targetSupported || !day.changeable || day.manual || day.guestTurn || day.guestName.isNotEmpty() ||
             day.turn.finished || day.turn.next?.bodyweight == true) return
+        if (onPhone && (day.failure != null || day.turn.remaining(now()) > 0)) return
         day.menu = false
+        phoneOnly = onPhone
         enabled = true
     }
 
@@ -138,6 +148,8 @@ internal class P1Wrist(
         checkAttempt++
         checkRevision = generateUUID()
         enabled = false
+        phoneOnly = false
+        phoneRevision = generateUUID()
         machine = null
         pending = null
         armed = false
@@ -235,6 +247,10 @@ internal class P1Wrist(
         if (!enabled || commands == null) return false
         val previousKg = checkKg
         val previousReady = preflight && probe.ready && fresh
+        if (phoneOnly && armed && (!fresh || machine?.let {
+                it.canStartSet != value.canStartSet ||
+                    it.telemetry.loadFieldsRaw.take(2) != value.telemetry.loadFieldsRaw.take(2)
+            } != false)) phoneRevision = generateUUID()
         machine = value
         sampleTime = clock.markNow()
         if (!armed) {
@@ -280,6 +296,24 @@ internal class P1Wrist(
             data.mode == InnodigymP1Mode.Standard && data.mode.supportsKg(data.kg) &&
             m.telemetry.loadFieldsRaw.take(2) == listOf(data.kg * 10, data.kg * 10)
     }
+    fun phoneGrant(): P1PhoneGrant? {
+        if (!phoneOnly || retained || !mayControl || !ownerCurrent() || day.uncertain ||
+            day.failure != null || commands == null) return null
+        return P1PhoneGrant(phoneRevision, day.owner.log.id, day.owner.index,
+            day.load?.kg ?: return null, day.owner.next?.kg)
+    }
+
+    fun phoneLoad(grant: P1PhoneGrant, kg: Int): Boolean {
+        if (grant != phoneGrant() || !InnodigymP1Mode.Standard.supportsKg(kg) || grant.kg == kg ||
+            grant.target != null && grant.target != kg) return false
+        return issueSetCommand(kg, start = false, native = false, budgetMs = 1400L)
+    }
+
+    fun phoneStart(grant: P1PhoneGrant): Boolean {
+        if (grant != phoneGrant() || grant.target != null && grant.target != grant.kg) return false
+        return issueSetCommand(grant.kg, start = true, native = false, budgetMs = 1400L)
+    }
+
     private val canReview get() = day.review?.let {
         day.safe && !day.saving && day.pending == null && !it.settling &&
             (it.bodyweight || it.kg != null) && !day.menu
@@ -311,6 +345,9 @@ internal class P1Wrist(
         }
     }
     fun snapshot(labels: P1WristLabels): WristMessage {
+        if (phoneOnly) return if (stopAvailable)
+            mapOf("phase" to "active", "token" to token, "canStop" to "1")
+        else mapOf("phase" to "offline")
         refresh()
         val phase = phase()
         if (phase == "offline") return mapOf("phase" to phase)
@@ -356,11 +393,12 @@ internal class P1Wrist(
             // Stop is always available. Only the native bridge can attest a
             // fresh tap against this exact, already running check.
             refresh()
-            val verifiedPress = checkRunning && nativeConnected && message.size == 6 &&
+            val verifiedPress = !phoneOnly && checkRunning && nativeConnected && message.size == 6 &&
                 message["origin"] == "native" && message["verifiedPress"] == "1" &&
                 !message["heartbeat"].isNullOrBlank() && message["token"] == token
             return requestStop(verifiedPress)
         }
+        if (phoneOnly) return false
         // Swift sets the origin after validating the external fields. A Live
         // Activity uses a two-step start and needs no WatchConnectivity session.
         val native = when (message["origin"]) {
@@ -421,29 +459,42 @@ internal class P1Wrist(
                 }
                 if (action == "confirm" && prepared == null) return false
                 if (action == "start" && prepared != null) return false
-                val start = action != "load"
-                val sink = commands ?: return false
-                val accepted = clock.markNow()
-                val session = day.owner
-                val index = session.index
-                val generation = nativeGeneration
-                val lifecycle = lifecycleGeneration
-                val valid = {
-                    lifecycle == lifecycleGeneration && ownerCurrent() &&
-                        (!native || (nativeConnected && generation == nativeGeneration)) &&
-                        (!retained || native && backgroundEligible) &&
-                        commands === sink && enabled && armed && !day.guestTurn && day.guestName.isEmpty() &&
-                        !day.uncertain && !day.menu && day.owner === session && session.index == index &&
-                        pending != InnodigymP1Action.Stop && accepted.elapsedNow().inWholeMilliseconds in 0L until budgetMs
-                }
-                val request = if (start) InnodigymP1Action.StartSet(kg * 10, true, valid)
-                    else InnodigymP1Action.Configure(InnodigymP1Mode.Standard, kg * 10, valid,
-                        previousDeciKg = (day.load?.kg ?: return false) * 10)
-                if (!sink.trySend(request).isSuccess) return false
-                pending = request
+                return issueSetCommand(kg, action != "load", native, budgetMs)
             }
             else -> return false
         }
+        invalidate()
+        return true
+    }
+
+    // Both surfaces use the same paced BLE writer, fresh read and preemptive Stop.
+    // Only the native bridge needs a still-reachable watch. A direct iPhone
+    // request is bound to its foreground owner and cannot survive a pause.
+    private fun issueSetCommand(kg: Int, start: Boolean, native: Boolean, budgetMs: Long): Boolean {
+        val sink = commands ?: return false
+        val accepted = clock.markNow()
+        val session = day.owner
+        val index = session.index
+        val local = phoneOnly
+        val generation = nativeGeneration
+        val lifecycle = lifecycleGeneration
+        val valid = {
+            lifecycle == lifecycleGeneration && ownerCurrent() && phoneOnly == local &&
+                (!local || (!retained && !day.manual && day.failure == null && !day.saving &&
+                    day.review == null && day.pending == null && !session.finished &&
+                    session.remaining(now()) == 0 && session.next?.bodyweight != true)) &&
+                (!native || (nativeConnected && generation == nativeGeneration)) &&
+                (!retained || native && backgroundEligible) &&
+                commands === sink && enabled && armed && !day.guestTurn && day.guestName.isEmpty() &&
+                !day.uncertain && !day.menu && day.owner === session && session.index == index &&
+                pending != InnodigymP1Action.Stop && accepted.elapsedNow().inWholeMilliseconds in 0L until budgetMs
+        }
+        val request = if (start) InnodigymP1Action.StartSet(kg * 10, true, valid)
+            else InnodigymP1Action.Configure(InnodigymP1Mode.Standard, kg * 10, valid,
+                previousDeciKg = (day.load?.kg ?: return false) * 10)
+        if (!sink.trySend(request).isSuccess) return false
+        pending = request
+        if (phoneOnly) phoneRevision = generateUUID()
         invalidate()
         return true
     }

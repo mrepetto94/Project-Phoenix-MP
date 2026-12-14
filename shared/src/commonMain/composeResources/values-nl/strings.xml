@@ -169,7 +169,9 @@
     <string name="p1_day_no_rir">Opslaan zonder RIR</string>
     <string name="p1_day_done">Set klaar</string>
     <string name="p1_day_manual">Handmatig doorgaan</string>
-    <string name="p1_watch_enable">Watch-bediening inschakelen</string>
+    <string name="p1_phone_enable">Bedien met iPhone</string>
+    <string name="p1_phone_apply">Stel %1$d kg per kabel in</string>
+    <string name="p1_phone_hold">Houd vast om te starten · %1$d kg/kabel</string>
     <string name="p1_watch_disable">Bediening op het apparaat gebruiken</string>
     <string name="p1_watch_armed">Apple Watch · Stop getest</string>
     <string name="p1_watch_intro">Standaard · 2–10 kg per kabel</string>
@@ -182,7 +184,7 @@
     <string name="p1_watch_open">Open P1 Max op je Watch. Houd je iPhone in de buurt.</string>
     <string name="p1_watch_native">Digital Crown · Bevestig het gewicht op je Watch.</string>
     <string name="p1_watch_hint">Schakel Watch-bediening in</string>
-    <string name="p1_day_live">Apple Watch</string>
+    <string name="p1_day_live">Liveactiviteit</string>
     <string name="p1_day_remote">Phoenix-afstandsbediening</string>
     <string name="p1_day_connect">Daily Coach koppelen</string>
     <string name="p1_day_pending">Controleer de code op de server</string>
@@ -199,7 +201,7 @@
     <string name="p1_day_load">Kg per kabel</string>
     <string name="p1_day_status">Wachten op de P1 Max</string>
     <string name="p1_day_skipped">Set niet herkend. Voer de set handmatig in.</string>
-    <string name="p1_day_watch_hint">Je rusttimer blijft op je horloge staan tijdens de beurt van je gast.</string>
+    <string name="p1_day_watch_hint">Je rusttimer loopt door tijdens de beurt van je gast.</string>
     <string name="p1_day_next">Volgende set</string>
     <string name="p1_day_local">Lokaal logboek</string>
     <string name="p1_day_copy">Overzicht kopiëren</string>

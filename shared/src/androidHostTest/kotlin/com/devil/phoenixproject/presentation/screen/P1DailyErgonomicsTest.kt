@@ -73,6 +73,84 @@ class P1DailyErgonomicsTest {
         }
     }
 
+    @Test fun phoneOnlyUsesTheRealLoadAndDoesNotStartOnApplyOrTap() {
+        val wrist = P1Wrist(state, TestTimeSource())
+        rule.setScreen(ThemeMode.DARK, 1.3f) {
+            P1DailyPanel(state, {}, {}, {}, {}, wrist, { wrist.enable(onPhone = true) }) {}
+        }
+        rule.onNodeWithText("Comandi su iPhone").performScrollTo().performClick()
+        rule.onNodeWithText("Watch", substring = true).assertDoesNotExist()
+        fun report(kg: Int, running: Boolean = false, processed: InnodigymP1Action? = null) {
+            val phase = if (running) 4 else 2
+            state.load = P1ObservedLoad(InnodigymP1Mode.Standard, kg)
+            wrist.observe(InnodigymP1ControlState(
+                InnodigymP1Parser.WorkoutTelemetry(
+                    InnodigymP1Mode.Standard.code, listOf(kg * 10, kg * 10, 49, 49), listOf(0, 0), phase, phase,
+                ), mayBeRunning = running, setArmed = processed != null, processed = processed,
+            ))
+        }
+        val commands = rule.runOnIdle {
+            check(wrist.phoneOnly)
+            val commands = wrist.begin()
+            report(2)
+            check(wrist.phoneCheckStart(wrist.checkRevision))
+            val trial = commands.tryReceive().getOrThrow()
+            report(2, running = true)
+            check(wrist.stop())
+            assertEquals(InnodigymP1Action.Stop, commands.tryReceive().getOrThrow())
+            report(2, processed = trial)
+            commands
+        }
+        rule.onNodeWithText("2").assertExists()
+        rule.onNodeWithContentDescription("Tieni per avviare", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Imposta 8 kg per cavo").performScrollTo().performClick()
+        rule.runOnIdle {
+            val load = commands.tryReceive().getOrThrow()
+            check(load is InnodigymP1Action.Configure)
+            check(commands.tryReceive().isFailure)
+            assertEquals(2, state.load?.kg)
+            report(8, processed = load)
+        }
+        val hold = rule.onNodeWithContentDescription("Tieni per avviare · 8", substring = true)
+        hold.performScrollTo().assertIsDisplayed()
+        rule.saveScreen("p1-solo-phone.png")
+        hold.performTouchInput { click() }
+        rule.runOnIdle { check(commands.tryReceive().isFailure) }
+    }
+
+    @Test fun heavierSetsStayOnTheMachineWithPhoneRecording() {
+        val today = plan.copy(sets = listOf(P1Prescription("Squat", reps = 10, kg = 28)))
+        val day = P1DailyState(P1Turn(today.date, "Free", 60, plan = today), state.guest)
+        val wrist = P1Wrist(day, TestTimeSource())
+        val observer = InnodigymP1Observer()
+        var elapsed = 0L
+        fun report(phase: Int, reps: Int) {
+            elapsed += 500
+            observer.sample(InnodigymP1Parser.WorkoutTelemetry(
+                InnodigymP1Mode.Standard.code, listOf(280, 280, 49, 49), listOf(reps, reps), phase, phase,
+            ), elapsed)
+            day.reading(observer, elapsed)
+        }
+        repeat(2) { report(2, 0) }
+        rule.setScreen(ThemeMode.LIGHT) {
+            P1DailyPanel(day, {}, {}, {}, {}, wrist) {}
+        }
+        rule.onNodeWithText("28").assertExists()
+        rule.onNodeWithText("Imposta il peso sulla P1 Max", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Comandi su iPhone").assertDoesNotExist()
+        rule.onNodeWithText("Watch", substring = true).assertDoesNotExist()
+        rule.runOnIdle {
+            wrist.enable(onPhone = true)
+            check(!wrist.enabled)
+            repeat(10) { report(4, it + 1) }
+            assertEquals(10, day.active?.reps)
+            repeat(15) { report(2, 10) }
+            val set = requireNotNull(day.draft("2", "Free")?.observed)
+            assertEquals(28, set.kg)
+            assertEquals(10, set.reps)
+        }
+    }
+
     @Test fun theLargeNumberComesFromTheMachineAndDisappearsWhenReadbackIsLost() {
         rule.setScreen(ThemeMode.DARK, 1.3f) { P1DailyPanel(state, {}, {}, {}, {}) {} }
         rule.onNodeWithText("5").assertIsDisplayed()

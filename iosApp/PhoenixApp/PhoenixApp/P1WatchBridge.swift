@@ -1,11 +1,12 @@
 import Foundation
 import UIKit
 import WatchConnectivity
+import shared
 
-/// The watch can only ask for a live response. No deferred transfers, persisted
-/// commands or direct trainer access. KMP owns the verified BLE session.
+/// Offline context contains only the current owner's daily plan and receipt.
+/// Legacy trainer requests are live only, never persisted or transferred.
 @MainActor
-final class P1WatchBridge: NSObject, WCSessionDelegate {
+final class P1WatchBridge: NSObject, WCSessionDelegate, P1WatchSeedObserver {
     static let shared = P1WatchBridge()
     private typealias Fields = [String: String]
 
@@ -27,6 +28,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         center.addObserver(self, selector: #selector(update(_:)), name: .init("P1Watch.snapshot"), object: nil)
         center.addObserver(self, selector: #selector(receipt(_:)), name: .init("P1Watch.reply"), object: nil)
         center.addObserver(self, selector: #selector(status), name: .init("P1Watch.query"), object: nil)
+        P1WatchSeed.shared.observe(observer: self)
         center.addObserver(self, selector: #selector(resign), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         guard WCSession.isSupported() else { return }
@@ -91,6 +93,33 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
         updated = nil
         expireGrants()
         status()
+        publishPlan()
+    }
+
+    // A prescription is an optional offline seed. This reader never refreshes
+    // a workout grant, touches the trainer, or requests account credentials.
+    private func dailyPlan() -> Fields {
+        guard let link = activeLink, link.isPaired, link.isWatchAppInstalled else { return [:] }
+        let seed = P1WatchSeed.shared.read()
+        guard seed.keys.allSatisfy({ $0 == "planJSON" || $0 == "completedJSON" }),
+              seed.values.allSatisfy({ !$0.isEmpty }),
+              let encoded = try? PropertyListSerialization.data(fromPropertyList: seed,
+                                                                 format: .binary, options: 0),
+              encoded.count <= 60 * 1024 else { return [:] }
+        return seed
+    }
+
+    nonisolated func planChanged() {
+        DispatchQueue.main.async { self.publishPlan() }
+    }
+
+    private func publishPlan() {
+        guard let link = activeLink, link.isPaired, link.isWatchAppInstalled else { return }
+        let seed = dailyPlan()
+        guard link.applicationContext as? Fields != seed else { return }
+        // Empty context also replaces a stale owner when switching profiles.
+        // A failed delivery can be retried on the next activation or sync.
+        try? link.updateApplicationContext(seed)
     }
 
     private func expireGrants() {
@@ -265,7 +294,16 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
         let fields = message as? [String: String] ?? [:]
+        let wantsPlan = message["action"] as? String == "dailyPlan"
         DispatchQueue.main.async {
+            if wantsPlan {
+                guard fields == ["action": "dailyPlan"], session === self.activeLink else {
+                    replyHandler([:])
+                    return
+                }
+                replyHandler(self.dailyPlan())
+                return
+            }
             replyHandler(self.handle(fields))
         }
     }
@@ -278,6 +316,7 @@ final class P1WatchBridge: NSObject, WCSessionDelegate {
             self.invalidate()
             if reactivate { self.link?.activate() }
             self.status()
+            self.publishPlan()
         }
     }
 

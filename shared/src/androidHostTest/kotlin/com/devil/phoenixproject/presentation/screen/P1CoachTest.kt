@@ -73,6 +73,44 @@ class P1CoachTest {
 
     @After fun closeClient() = http.close()
 
+    @Test fun watchSeedRequiresTodaysConfirmedOwnerAndNeverExportsDrafts() {
+        val date = java.time.LocalDate.now().toString()
+        val current = squat.copy(date = date)
+        val cached = inProgress.copy(date = date)
+        val source = P1Coach(settings, "one", date, "https://example.invalid", token = {
+            error("A read-only seed cannot request credentials")
+        }) { owner == "one" }
+        val prefix = "p1.coach.v1.one."
+        fun seed() = source.watchSeed { true }
+        settings.putString(prefix + "plan", Json.encodeToString(current))
+        assertTrue(seed().isEmpty())
+        settings.putBoolean(prefix + "paired", true)
+        assertTrue(seed().isEmpty())
+        settings.putString("p1.activity.primary", "one")
+        assertTrue(source.watchSeed { false }.isEmpty())
+        owner = "two"
+        assertTrue(seed().isEmpty())
+        owner = "one"
+        assertEquals(setOf("planJSON"), seed().keys)
+        assertEquals(current, Json.decodeFromString<P1Day>(seed().getValue("planJSON")))
+        settings.putBoolean(prefix + "watch.revoked", true)
+        assertTrue(seed().isEmpty())
+        settings.remove(prefix + "watch.revoked")
+        source.record(cached, current)
+        assertTrue(seed().isEmpty())
+        settings.remove(prefix + "pending.session")
+        assertTrue(seed().isEmpty())
+        val done = cached.copy(complete = true)
+        source.record(done, current)
+        assertTrue(seed().isEmpty())
+        settings.remove(prefix + "pending.session")
+        assertEquals(setOf("planJSON", "completedJSON"), seed().keys)
+        assertEquals(done, Json.decodeFromString<P1DayLog>(seed().getValue("completedJSON")))
+        settings.putString(prefix + "plan", Json.encodeToString(current.copy(date = "2001-01-01")))
+        assertTrue(seed().isEmpty())
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun unpairedAndInsecureClientsDoNotSendAnything() = runBlocking {
         assertEquals(P1Sync.Unpaired, coach().sync())
         assertEquals(P1Sync.Offline, coach(endpoint = null).sync(enroll = true))

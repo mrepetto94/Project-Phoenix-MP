@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>WKSupportsRunningWithoutiOSApp</key>
+    <true/>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Collega l’Ultra alla P1 Max per regolare il peso e contare le ripetizioni.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Sincronizza la scheda e le serie con Daily Coach.</string>
+    <key>UIBackgroundModes</key>
+    <array><string>bluetooth-central</string></array>
+</dict>
+</plist>

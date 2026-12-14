@@ -67,6 +67,8 @@ internal fun rememberP1Home(viewModel: MainViewModel, profile: String, date: Loc
         P1Coach(prefs, profile, date.toString()) { viewModel.isRoutineResumeProfileCurrent(profile) }
     }
     var plan by remember(coach) { mutableStateOf(coach.preview()) }
+    var refreshed by remember(coach) { mutableIntStateOf(0) }
+    P1WatchSeed.Bind(coach, inSession = false, revision = refreshed) { true }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var visible by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
@@ -83,7 +85,43 @@ internal fun rememberP1Home(viewModel: MainViewModel, profile: String, date: Loc
         if (coach.paired) {
             coach.sync()
             plan = coach.preview()
+            refreshed++
         }
     }
     return plan.takeIf { viewModel.isRoutineResumeProfileCurrent(profile) }
+}
+
+// Installed only after the host has resolved its startup dependencies. A Watch
+// read must never start Koin, open a database or perform a network request.
+interface P1WatchSeedObserver {
+    fun planChanged()
+}
+
+object P1WatchSeed {
+    private var home: (() -> Map<String, String>)? = null
+    private var session: (() -> Map<String, String>)? = null
+    private var listener: P1WatchSeedObserver? = null
+
+    fun observe(observer: P1WatchSeedObserver) { listener = observer }
+
+    fun read(): Map<String, String> = runCatching {
+        (session ?: home)?.invoke().orEmpty()
+    }.getOrDefault(emptyMap())
+
+    @Composable
+    internal fun Bind(
+        coach: P1Coach, inSession: Boolean, revision: Any?, current: () -> Boolean,
+    ) {
+        val owner by rememberUpdatedState(current)
+        DisposableEffect(coach, inSession) {
+            val read = { coach.watchSeed(owner) }
+            if (inSession) session = read else home = read
+            onDispose {
+                if (session === read) session = null
+                if (home === read) home = null
+                listener?.planChanged()
+            }
+        }
+        LaunchedEffect(coach, revision) { listener?.planChanged() }
+    }
 }

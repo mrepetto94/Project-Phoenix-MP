@@ -166,7 +166,9 @@
     <string name="p1_day_no_rir">Salva senza RIR</string>
     <string name="p1_day_done">Serie finita</string>
     <string name="p1_day_manual">Continua a mano</string>
-    <string name="p1_watch_enable">Abilita comandi Watch</string>
+    <string name="p1_phone_enable">Comandi su iPhone</string>
+    <string name="p1_phone_apply">Imposta %1$d kg per cavo</string>
+    <string name="p1_phone_hold">Tieni per avviare · %1$d kg/cavo</string>
     <string name="p1_watch_disable">Usa i comandi della macchina</string>
     <string name="p1_watch_armed">Apple Watch · Stop verificato</string>
     <string name="p1_watch_intro">Standard · 2–10 kg per cavo</string>
@@ -179,7 +181,7 @@
     <string name="p1_watch_open">Apri P1 Max sul Watch. Tieni l’iPhone vicino.</string>
     <string name="p1_watch_native">Digital Crown · Conferma il peso sul Watch.</string>
     <string name="p1_watch_hint">Abilita comandi Watch</string>
-    <string name="p1_day_live">Apple Watch</string>
+    <string name="p1_day_live">Attività in tempo reale</string>
     <string name="p1_day_remote">Telecomando Phoenix</string>
     <string name="p1_day_connect">Collega Daily Coach</string>
     <string name="p1_day_pending">Verifica il codice sul server</string>
@@ -196,7 +198,7 @@
     <string name="p1_day_load">Kg per cavo</string>
     <string name="p1_day_status">In attesa della P1 Max</string>
     <string name="p1_day_skipped">Serie non rilevata. Registrala a mano.</string>
-    <string name="p1_day_watch_hint">Il tuo recupero resta al polso durante il turno ospite.</string>
+    <string name="p1_day_watch_hint">Il tuo recupero continua durante il turno ospite.</string>
     <string name="p1_day_next">Prossima serie</string>
     <string name="p1_day_local">Diario locale</string>
     <string name="p1_day_copy">Copia riepilogo</string>
