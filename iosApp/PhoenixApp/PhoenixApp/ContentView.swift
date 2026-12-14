@@ -14,6 +14,7 @@ struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         if #available(iOS 26.0, *) {
             AppleGlass.shared.renderer = GlassRenderer()
+            P1PhoneHost.shared.renderer = PhoneRenderer()
         }
         return MainViewControllerKt.MainViewController()
     }

@@ -4,6 +4,7 @@ import CoreBluetooth
 
 /// A direct, single-owner link. No WCSession, retained pairing, or queued
 /// commands. The only state carried between links is a possible failed Stop.
+@available(iOS 16, *)
 @MainActor
 final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     private static let serviceID = CBUUID(string: "FFF0")
@@ -216,6 +217,7 @@ final class P1DirectRadio: NSObject, @preconcurrency ObservableObject {
     }
 }
 
+@available(iOS 16, *)
 extension P1DirectRadio: @preconcurrency CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard self.central === central else { return }
@@ -262,6 +264,7 @@ extension P1DirectRadio: @preconcurrency CBCentralManagerDelegate {
     }
 }
 
+@available(iOS 16, *)
 extension P1DirectRadio: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peer === peripheral, stage == .services else { return }

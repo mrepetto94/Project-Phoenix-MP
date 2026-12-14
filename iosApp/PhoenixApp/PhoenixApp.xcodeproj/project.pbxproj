@@ -13,6 +13,8 @@
 		27160A000000000000000001 /* P1ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27160A000000000000000005 /* P1ActivityAttributes.swift */; };
 		27160A000000000000000002 /* P1ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27160A000000000000000005 /* P1ActivityAttributes.swift */; };
 		27160A000000000000000003 /* P1Activity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27160A000000000000000006 /* P1Activity.swift */; };
+		A19320000000000000000000 /* P1DirectRadio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19310000000000000000000 /* P1DirectRadio.swift */; };
+		A19320000000000000000001 /* P1RadioCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19310000000000000000001 /* P1RadioCodec.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +27,8 @@
 		27160A000000000000000006 /* P1Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P1Activity.swift; sourceTree = "<group>"; };
 		27160A000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		27170A000000000000000001 /* P1Watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = P1Watch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A19310000000000000000000 /* P1DirectRadio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = P1DirectRadio.swift; path = P1Watch/P1DirectRadio.swift; sourceTree = SOURCE_ROOT; };
+		A19310000000000000000001 /* P1RadioCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = P1RadioCodec.swift; path = P1Watch/P1RadioCodec.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -295,6 +299,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				27160A000000000000000001 /* P1ActivityAttributes.swift in Sources */,
+				A19320000000000000000001 /* P1RadioCodec.swift in Sources */,
+				A19320000000000000000000 /* P1DirectRadio.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

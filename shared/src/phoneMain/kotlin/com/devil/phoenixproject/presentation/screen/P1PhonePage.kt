@@ -130,6 +130,7 @@ internal fun NativeP1Session(
             page == "next" && !state.manual && next?.bodyweight != true)) {
         fields["kg"] = observed.kg.toString()
         fields["mode"] = observed.mode.label()
+        fields["wireMode"] = observed.mode.name
     }
     if (page in listOf("rest", "next", "complete")) {
         if (state.guestName.isNotEmpty()) {
